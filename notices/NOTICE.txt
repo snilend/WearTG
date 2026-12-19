@@ -1,0 +1,14 @@
+WearTG uses the Telegram API and is independent of Telegram.
+
+TDLib (Telegram Database Library), Telegram
+https://github.com/tdlib/td
+Boost Software License 1.0, see TDLib.txt.
+
+Android TDLib binaries from tdl-coroutines-android 19.0.0, Georgii Ippolitov
+https://github.com/g000sha256/tdl-coroutines
+Apache License 2.0, see Apache-2.0.txt.
+WearTG uses only the native library from the AAR and implements its own JNI declaration.
+
+ZXing core 3.5.3, ZXing authors
+https://github.com/zxing/zxing
+Apache License 2.0, see Apache-2.0.txt.

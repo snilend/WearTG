@@ -1,0 +1,48 @@
+# WearTG
+
+WearTG is an unofficial, standalone Telegram client for Wear OS 3 and newer (Android API 30+). It connects through TDLib without a phone relay. This is a developer preview for existing Telegram accounts.
+
+## On the watch
+
+- Turn the crown or swipe vertically to scroll. Tap a screen title to go back when there is a parent screen.
+- Search chats, open Saved Messages, or use the menu for the archive, sign-out and media cache. The chat list shows the latest message and unread count.
+- Inside a chat the top buttons open the composer, stickers and chat options. The most recent messages appear first. Tap a bubble to read the full text and see actions. Use **More → Mark as read** to mark the chat read.
+- Send text using the system keyboard or its dictation feature. Choose an editable quick reply, reply to a message, edit plain text, forward, react, pin or vote in polls. Some actions depend on Telegram permissions.
+- **Delete for me** and **Delete for everyone** use separate TDLib permissions and require confirmation. Telegram may offer just one choice or neither.
+- Send stickers from recent, favorite or installed packs. Tap a sticker to review the destination and confirm. Animated stickers use a static thumbnail when available.
+- View photos, play voice notes, or choose **More → Voice note** to record up to 60 seconds. Grant microphone permission if prompted, tap Record, stop and review, then send or discard. Leaving the recording screen stops and discards the recording.
+- Use chat options for message search, pinned messages, pinning chats and a one-hour mute.
+
+## Set up
+
+1. Set a PIN or pattern on your watch. Use a trusted keyboard.
+2. Get your own application ID and hash from [Telegram API development tools](https://my.telegram.org/apps). See [Telegram’s instructions](https://core.telegram.org/api/obtaining_api_id). You need an existing Telegram account. Never post credentials or login codes in GitHub issues.
+3. Build below and install via Android Debug Bridge on a paired development watch. Disable wireless debugging when finished.
+4. Enter the numeric API ID and 32-character API hash once on the watch. Choose QR login and scan from **Telegram → Settings → Devices → Link Desktop Device** on the phone, or use a phone number with country code. Telegram may ask for a login code, email verification or two-step password.
+5. Check the new session in Telegram Devices. If the watch is lost, terminate that session from a trusted device.
+
+## Build and test
+
+Use Linux with JDK 17, Android SDK Platform 35, Build Tools 35.0.0, platform-tools, Bash, curl, zip, unzip and sha256sum. The scripts use the Android SDK directly. No Gradle installation or Telegram credentials are needed to compile.
+
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+./build.sh
+./test.sh
+adb install -r build/WearTG-debug.apk
+```
+
+The build pins Maven Central artifacts by SHA-256, compiles Java, packages four ABIs, and generates a local development signing key under the ignored build directory. Keep that key private and retain it for updates. This key is for local testing only. Use separate production signing infrastructure for distribution.
+
+The test script runs host-side request tests against the compiled classes and checks APK signatures, alignment, permissions, watch metadata and native libraries. Rebuild before testing changed source. See [the device checklist](TESTING.md) for live checks.
+
+## Privacy and limitations
+
+- The app requires a secure device lock. Android Keystore protects a local AES-GCM key used to encrypt the API credentials and a random 256-bit TDLib database key. The TDLib database is encrypted. The Keystore key requires an unlocked device for use.
+- Media and voice drafts use private app storage and rely on Android device encryption. They do not have a separate application encryption layer. Unsent voice files may survive a crash. Stale recordings older than one day are cleaned up on a subsequent cold start.
+- Android backup, cleartext HTTP and screenshots are disabled. The app disables TDLib logging and includes no advertising SDK or analytics service. The network stack is native TDLib. Normal Telegram cloud chats retain Telegram’s cloud-chat security model. Secret chats are disabled.
+- Network access is required. Microphone permission is optional. No contacts or shared storage permission is requested. Sign-out ends the Telegram session. Clear app data in watch settings to erase local configuration.
+- Native TDLib comes from a [third-party Android build](https://github.com/g000sha256/tdl-coroutines). Hash checks pin the bytes, but do not independently verify their source. See [notices](notices/NOTICE.txt). The client has not had an independent security audit.
+- This version focuses on foreground messaging. It lacks background push notifications, calls, stories, multi-account support, general attachment uploads, video playback, full rich text rendering, topic navigation and account registration. Editing converts text to plain text. Some messages show a type label or caption only. Most recent search results are shown first.
+- This is not a production release. Review [Telegram’s API terms](https://core.telegram.org/api/terms) before distribution.
