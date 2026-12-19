@@ -34,6 +34,7 @@ jar cf "$out/app.jar" -C "$out/classes" .
     zip -q base.apk classes.dex lib/*/*.so
 )
 "$bt/zipalign" -f -P 16 4 "$out/base.apk" "$out/aligned.apk"
+umask 077
 if [[ ! -e build/debug.keystore ]]; then
     keytool -genkeypair -keystore build/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=Android Debug' </dev/null
 fi

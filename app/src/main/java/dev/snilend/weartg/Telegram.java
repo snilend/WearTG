@@ -37,7 +37,7 @@ final class Telegram {
   private final JsonClient nativeApi = new JsonClient();
   private final Handler main = new Handler(Looper.getMainLooper());
   private final Map<Integer, Consumer<JSONObject>> pending = new HashMap<>();
-  private final int client;
+  private int client;
   private int sequence;
   JSONObject auth;
   Consumer<JSONObject> listener;
@@ -63,7 +63,16 @@ final class Telegram {
     send(obj("getOption", "name", "version"), r -> {});
   }
 
+  void restartAfterLogout() {
+    if (auth == null || !type(auth).equals("authorizationStateClosed")) return;
+    pending.clear();
+    auth = null;
+    client = nativeApi.createClientId();
+    send(obj("getOption", "name", "version"), r -> {});
+  }
+
   private void dispatch(JSONObject event) {
+    if (event.optInt("@client_id", client) != client) return;
     Consumer<JSONObject> callback = pending.remove(event.optInt("@extra"));
     if (callback != null) {
       callback.accept(event);

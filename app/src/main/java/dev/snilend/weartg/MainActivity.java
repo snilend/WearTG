@@ -137,14 +137,17 @@ public final class MainActivity extends Activity {
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
     int inset = getResources().getConfiguration().isScreenRound() ? 16 : 8;
-    list.setPadding(dp(inset), dp(inset + 5), dp(inset), dp(32));
+    list.setPadding(dp(inset), dp(inset + 5), dp(inset), dp(36));
     scroll.addView(list);
     setContentView(scroll);
     TextView header = label(heading, 17, SKY);
     header.setTypeface(Typeface.DEFAULT_BOLD);
     header.setMaxLines(2);
     header.setEllipsize(TextUtils.TruncateAt.END);
-    if (parent != null) header.setOnClickListener(v -> parent.run());
+    if (parent != null) {
+      header.setContentDescription(heading + ". Back");
+      header.setOnClickListener(v -> parent.run());
+    }
   }
 
   private void add(View v) {
@@ -219,6 +222,8 @@ public final class MainActivity extends Activity {
     field.setGravity(Gravity.CENTER);
     field.setInputType(kind);
     field.setSaveEnabled(false);
+    field.setMinHeight(dp(48));
+    field.setFilterTouchesWhenObscured(true);
     field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
     field.setText(value);
@@ -243,7 +248,7 @@ public final class MainActivity extends Activity {
     td.send(
         q,
         r -> {
-          if (isDestroyed() || token != page) return;
+          if (isDestroyed() || isFinishing() || token != page) return;
           if (type(r).equals("error")) {
             String message = r.optString("message");
             if (message.contains("API_ID_INVALID")) {
@@ -262,7 +267,7 @@ public final class MainActivity extends Activity {
   }
 
   private void update(JSONObject event) {
-    if (isDestroyed()) return;
+    if (isDestroyed() || isFinishing()) return;
     String kind = type(event);
     if (kind.equals("updateAuthorizationState")) {
       authorize();
@@ -299,8 +304,8 @@ public final class MainActivity extends Activity {
 
   private void setup() {
     screen("WearTG", null);
-    note("Independent Telegram client");
-    note("Create an app at my.telegram.org. Enter its API ID and hash once on this watch.");
+    note("Unofficial Telegram client");
+
     primary(
         "Set up",
         () ->
@@ -337,6 +342,7 @@ public final class MainActivity extends Activity {
                   }
                 },
                 this::setup));
+    note("Use the API ID and hash from my.telegram.org. Enter them only on your watch.");
   }
 
   private void parameters(JSONObject c) {
@@ -484,13 +490,17 @@ public final class MainActivity extends Activity {
         home();
         return;
       case "authorizationStateClosed":
-        screen("Session closed", null);
+        chat = 0;
+        source = 0;
+        title = null;
+        screen("Signed out", null);
         button(
-            "Restart",
+            "Sign in again",
             () -> {
-              finishAndRemoveTask();
-              android.os.Process.killProcess(android.os.Process.myPid());
+              screen("Connecting…", null);
+              td.restartAfterLogout();
             });
+        button("Erase local data", this::reset);
         return;
       case "authorizationStateLoggingOut":
       case "authorizationStateClosing":
@@ -846,12 +856,18 @@ public final class MainActivity extends Activity {
 
   private void messageRow(JSONObject m) {
     boolean out = m.optBoolean("is_outgoing");
+    long timestamp = m.optLong("date") * 1000;
+    Date date = new Date(timestamp);
     String time =
-        android.text.format.DateFormat.getTimeFormat(this)
-            .format(new Date(m.optLong("date") * 1000));
+        (android.text.format.DateUtils.isToday(timestamp)
+                ? ""
+                : android.text.format.DateFormat.format("MMM d", date) + " • ")
+            + android.text.format.DateFormat.getTimeFormat(this).format(date);
     String state = type(child(m, "sending_state"));
     String suffix = state.endsWith("Failed") ? " • failed" : state.isEmpty() ? "" : " • sending";
     TextView meta = note((out ? "You • " : "") + time + suffix);
+    meta.setMaxLines(2);
+    meta.setEllipsize(TextUtils.TruncateAt.END);
     JSONObject sender = child(m, "sender_id");
     if (!out && sender.has("user_id"))
       call(

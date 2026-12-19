@@ -25,3 +25,9 @@ test "$(grep -c '^uses-permission:' build/badging.txt)" = 2
 grep -q 'android.permission.INTERNET' build/badging.txt
 grep -q 'android.permission.RECORD_AUDIO' build/badging.txt
 echo "APK packaging checks passed"
+"$bt/aapt" dump xmltree "$apk" AndroidManifest.xml > build/manifest.txt
+grep -Eq 'android:allowBackup.*0x0$' build/manifest.txt
+grep -Eq 'android:usesCleartextTraffic.*0x0$' build/manifest.txt
+grep -q 'com.google.android.wearable.standalone' build/manifest.txt
+unzip -tq "$apk" assets/notices/TDLib.txt
+echo "Manifest privacy and bundled notice checks passed"
