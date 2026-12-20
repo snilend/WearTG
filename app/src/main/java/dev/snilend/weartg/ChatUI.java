@@ -229,7 +229,62 @@ final class ChatUI {
     return b;
   }
 
+  /** Bars of a voice note: a stable pseudo-waveform seeded by the file. */
+  private final class Wave extends View {
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float[] bars = new float[26];
+
+    Wave(int seed) {
+      super(c);
+      java.util.Random r = new java.util.Random(seed);
+      for (int i = 0; i < bars.length; i++) bars[i] = .25f + .75f * r.nextFloat();
+      paint.setStrokeCap(Paint.Cap.ROUND);
+      paint.setColor(0xb3ffffff);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+      float step = getWidth() / (float) bars.length;
+      paint.setStrokeWidth(step * .5f);
+      for (int i = 0; i < bars.length; i++) {
+        float h = Math.max(step * .6f, bars[i] * getHeight());
+        float x = step * (i + .5f);
+        canvas.drawLine(x, (getHeight() - h) / 2, x, (getHeight() + h) / 2, paint);
+      }
+    }
+  }
+
+  private void voice(LinearLayout b, MediaItem media, Runnable open) {
+    LinearLayout row = line(false);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(d(2), d(2), d(8), d(2));
+    ImageView play = new ImageView(c);
+    play.setImageResource(R.drawable.play_media);
+    play.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    play.setPadding(d(4), d(4), d(3), d(4));
+    play.setBackground(shape(0xff2b95e9, 30));
+    row.addView(play, d(34), d(34));
+    LinearLayout column = line(true);
+    column.setPadding(d(8), 0, 0, 0);
+    column.addView(new Wave(media.file == null ? 7 : media.file.optInt("id")), d(88), d(20));
+    String time =
+        media.duration > 0
+            ? String.format(Locale.ROOT, "%d:%02d", media.duration / 60, media.duration % 60)
+            : "";
+    boolean note = media.label.toLowerCase(Locale.ROOT).startsWith("voice");
+    column.addView(text(note ? time : media.label + (time.isEmpty() ? "" : " · " + time), 10, 0xd9ffffff, false), -2, -2);
+    row.addView(column, -2, -2);
+    row.setContentDescription("Play " + media.label);
+    row.setOnClickListener(v -> open.run());
+    row.setOnLongClickListener(v -> b.performLongClick());
+    b.addView(row, -2, -2);
+  }
+
   void preview(LinearLayout b, MediaItem media, Runnable open) {
+    if (media.kind == MediaItem.Kind.AUDIO && !media.spoiler) {
+      voice(b, media, open);
+      return;
+    }
     boolean audio = media.kind == MediaItem.Kind.AUDIO, photo = media.kind == MediaItem.Kind.PHOTO;
     boolean round = media.kind == MediaItem.Kind.ROUND;
     FrameLayout frame = new FrameLayout(c);

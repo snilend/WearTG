@@ -29,6 +29,9 @@ final class Tiles {
     }
   }
 
+  /** Context menus use tighter rows so they fit on the screen without scrolling. */
+  static boolean compact;
+
   private Tiles() {}
 
   static TextView label(Context c, LinearLayout list, String value, int size, int color) {
@@ -45,7 +48,7 @@ final class Tiles {
   }
 
   private static void shape(Context c, TextView t, boolean topBig, boolean bottomBig) {
-    float big = Ui.px(c, 26), small = Ui.px(c, 12);
+    float big = Ui.px(c, compact ? 20 : 26), small = Ui.px(c, 10);
     float top = topBig ? big : small, bottom = bottomBig ? big : small;
     GradientDrawable shape = new GradientDrawable();
     shape.setColor(((Look) t.getTag()).bg);
@@ -56,10 +59,11 @@ final class Tiles {
   /** One row; rows added one after another join into a single block with small inner corners. */
   static TextView tile(
       Context c, LinearLayout list, String s, int color, int bg, Runnable action) {
-    TextView t = label(c, list, s, 15, color);
+    TextView t = label(c, list, s, compact ? 14 : 15, color);
     t.setGravity(Gravity.CENTER_VERTICAL);
-    t.setMinHeight(Ui.px(c, 48));
-    t.setPadding(Ui.px(c, 16), Ui.px(c, 9), Ui.px(c, 16), Ui.px(c, 9));
+    t.setMinHeight(Ui.px(c, compact ? 38 : 48));
+    int vert = compact ? 5 : 9;
+    t.setPadding(Ui.px(c, compact ? 14 : 16), Ui.px(c, vert), Ui.px(c, compact ? 14 : 16), Ui.px(c, vert));
     t.setTag(new Look(bg == 0xff202024 ? PANEL : bg));
     int at = list.indexOfChild(t);
     View before = at > 0 ? list.getChildAt(at - 1) : null;
@@ -91,6 +95,22 @@ final class Tiles {
     return t;
   }
 
+  /** Round coloured badge with a white icon, the leading mark of a settings row. */
+  static Drawable badge(Context c, int icon, int color) {
+    int size = Ui.px(c, 30);
+    GradientDrawable disc = new GradientDrawable();
+    disc.setShape(GradientDrawable.OVAL);
+    disc.setColor(color);
+    disc.setSize(size, size);
+    Drawable mark = c.getDrawable(icon).mutate();
+    mark.setTint(Color.WHITE);
+    LayerDrawable look = new LayerDrawable(new Drawable[] {disc, mark});
+    int pad = Ui.px(c, 6);
+    look.setLayerInset(1, pad, pad, pad, pad);
+    look.setBounds(0, 0, size, size);
+    return look;
+  }
+
   static Drawable switchLook(Context c, boolean on) {
     int w = Ui.px(c, 44), h = Ui.px(c, 26);
     GradientDrawable track = new GradientDrawable();
@@ -118,7 +138,7 @@ final class Tiles {
     t.setOnClickListener(
         v -> {
           state[0] = !state[0];
-          t.setCompoundDrawables(null, null, switchLook(c, state[0]), null);
+          t.setCompoundDrawables(t.getCompoundDrawables()[0], null, switchLook(c, state[0]), null);
           change.accept(state[0]);
         });
     return t;

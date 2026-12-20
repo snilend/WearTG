@@ -185,7 +185,14 @@ public final class WatchScroll extends ScrollView {
         }
       };
 
+  private boolean flat;
   private java.util.function.IntConsumer swipe;
+
+  /** Context menus: no edge scaling, every row stays full size. */
+  void setFlat(boolean value) {
+    flat = value;
+  }
+
   private float downX, downY;
 
   /** Horizontal swipes that start near the centre (not at the edge) report -1 / +1. */
@@ -218,7 +225,7 @@ public final class WatchScroll extends ScrollView {
    * concentric with the screen and its corners rounded. Modules fully inside are untouched.
    */
   private void transformChildren() {
-    if (getChildCount() == 0 || !(getChildAt(0) instanceof LinearLayout)) return;
+    if (flat || getChildCount() == 0 || !(getChildAt(0) instanceof LinearLayout)) return;
     LinearLayout list = (LinearLayout) getChildAt(0);
     boolean round = isRound();
     float radius = Math.min(getWidth(), getHeight()) * .5f;

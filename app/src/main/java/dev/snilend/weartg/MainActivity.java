@@ -316,19 +316,28 @@ public final class MainActivity extends WatchActivity {
   }
 
   /** Chat-list chrome: menu, curved clock band and search all on one orbit inside the bezel. */
-  private void homeChrome(Runnable search) {
+  private void homeChrome(Runnable search, View strip) {
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
     float radius = Math.min(dm.widthPixels, dm.heightPixels) * .5f;
     float unit = Ui.unit(this);
     float size = dp(30), orbit = ArcClock.orbit(radius, unit);
     // The clock band spans about +-21 degrees; the buttons sit just beyond it on the same orbit.
-    float angle = (float) Math.toRadians(50);
+    float angle = (float) Math.toRadians(33);
     int offset = Math.round(radius - orbit * (float) Math.sin(angle) - size * .5f);
     int down = Math.round(radius - orbit * (float) Math.cos(angle) - size * .5f);
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
     FrameLayout root = new FrameLayout(this);
     holder.removeView(scroll);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    View fade = new View(this);
+    fade.setBackground(
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xf5000000, 0xe6000000, 0x00000000}));
+    root.addView(fade, new FrameLayout.LayoutParams(-1, dp(98), Gravity.TOP));
+    FrameLayout.LayoutParams stripAt = new FrameLayout.LayoutParams(-1, dp(32), Gravity.TOP);
+    stripAt.topMargin = dp(52);
+    stripAt.leftMargin = stripAt.rightMargin = dp(50);
+    root.addView(strip, stripAt);
     root.addView(new ArcClock(this), new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     ImageButton menuButton = design.icon(R.drawable.more, "Menu", 30, 0xff3a3a40, this::menu);
     ringed(menuButton);
@@ -385,10 +394,13 @@ public final class MainActivity extends WatchActivity {
     mainBack = back;
     mainRefresh = refresh;
     scroll = new WatchScroll(this);
+    scroll.setFlat(true);
+    Tiles.compact = true;
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
-    list.setGravity(Gravity.CENTER_HORIZONTAL);
-    list.setPadding(dp(12), dp(34), dp(12), dp(40));
+    list.setGravity(Gravity.CENTER);
+    list.setMinimumHeight(getResources().getDisplayMetrics().heightPixels);
+    list.setPadding(dp(30), dp(26), dp(30), dp(26));
     scroll.addView(list);
     FrameLayout card = new FrameLayout(this);
     card.setBackground(design.shape(0xf20c0c0e, 46));
@@ -407,6 +419,7 @@ public final class MainActivity extends WatchActivity {
   private void leavePopup(android.content.DialogInterface x) {
     if (popup != x) return;
     popup = null;
+    Tiles.compact = false;
     scroll = mainScroll;
     list = mainList;
     back = mainBack;
@@ -448,44 +461,8 @@ public final class MainActivity extends WatchActivity {
     return label(s, 13, MUTED);
   }
 
-  private static final class Tile {
-    final int bg;
-    boolean topBig = true;
-    Tile(int bg) {
-      this.bg = bg;
-    }
-  }
-
-  /** Connected rows: the outer corners are big, the corners that touch a neighbour are small. */
-  private void shapeTile(TextView t, boolean topBig, boolean bottomBig) {
-    float big = dp(26), small = dp(12);
-    float top = topBig ? big : small, bottom = bottomBig ? big : small;
-    GradientDrawable shape = new GradientDrawable();
-    shape.setColor(((Tile) t.getTag()).bg);
-    shape.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
-    t.setBackground(
-        new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x447adaff), shape, null));
-  }
-
   private TextView tile(String s, int color, int bg, Runnable action) {
-    TextView t = label(s, 15, color);
-    t.setGravity(Gravity.CENTER_VERTICAL);
-    t.setMinHeight(dp(48));
-    t.setPadding(dp(16), dp(9), dp(16), dp(9));
-    t.setTag(new Tile(bg == PANEL ? 0xff202023 : bg));
-    int at = list.indexOfChild(t);
-    View before = at > 0 ? list.getChildAt(at - 1) : null;
-    boolean joined = before != null && before.getTag() instanceof Tile;
-    if (joined) {
-      shapeTile((TextView) before, ((Tile) before.getTag()).topBig, false);
-      ((LinearLayout.LayoutParams) before.getLayoutParams()).bottomMargin = dp(2);
-    }
-    ((Tile) t.getTag()).topBig = !joined;
-    shapeTile(t, !joined, true);
-    t.setOnClickListener(v -> action.run());
-    t.setFilterTouchesWhenObscured(true);
-    return t;
+    return Tiles.tile(this, list, s, color, bg, action);
   }
 
   private TextView toggle(String s, boolean on, Consumer<Boolean> change) {
@@ -948,14 +925,8 @@ public final class MainActivity extends WatchActivity {
     String heading =
         forward != null ? "Forward" : archive ? "Archive" : query.isEmpty() ? "Chats" : query;
     if (parent == null) {
-      list.setPadding(dp(4), dp(36), dp(4), dp(24));
-      View strip = folderStrip(reload);
-      strip.setTag("keep");
-      LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-      sp.leftMargin = sp.rightMargin = dp(52);
-      sp.bottomMargin = dp(4);
-      list.addView(strip, sp);
-      if (design != null) homeChrome(search);
+      list.setPadding(dp(4), dp(88), dp(4), dp(24));
+      if (design != null) homeChrome(search, folderStrip(reload));
     } else {
       LinearLayout topBar = design.top(heading, false, this::onBackPressed, search);
       topBar.setTag("keep");
@@ -1109,11 +1080,11 @@ public final class MainActivity extends WatchActivity {
     pill.setColor(archive ? 0xffffc857 : 0xff189af7);
     pill.setCornerRadius(dp(18));
     name.setBackground(pill);
-    bar.addView(arrow("‹", current > 0, () -> go.accept(-1)), dp(30), dp(30));
-    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, dp(34), 1);
+    bar.addView(arrow("‹", current > 0, () -> go.accept(-1)), dp(28), dp(28));
+    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, dp(30), 1);
     np.leftMargin = np.rightMargin = dp(6);
     bar.addView(name, np);
-    bar.addView(arrow("›", current < ids.size() - 1, () -> go.accept(1)), dp(30), dp(30));
+    bar.addView(arrow("›", current < ids.size() - 1, () -> go.accept(1)), dp(28), dp(28));
     return bar;
   }
 
@@ -1216,36 +1187,70 @@ public final class MainActivity extends WatchActivity {
     startActivity(new Intent(this, UpdateActivity.class));
   }
 
+  /** A settings row: round coloured badge, title and an optional grey caption. */
+  private TextView menuRow(int icon, int color, String title, String caption, Runnable action) {
+    TextView t = Tiles.valueTile(this, list, title, caption, action);
+    t.setCompoundDrawablePadding(dp(10));
+    t.setCompoundDrawables(Tiles.badge(this, icon, color), null, null, null);
+    return t;
+  }
+
+  private void gap(int dp) {
+    View v = new View(this);
+    list.addView(v, new LinearLayout.LayoutParams(-1, dp(dp)));
+  }
+
   private void menu() {
     screen(null, this::home);
     list.setPadding(dp(14), dp(40), dp(14), dp(40));
     if (design != null) clockPill();
-    TextView menuTitle = label("Menu", 18, SKY);
+    TextView menuTitle = label("Settings", 18, SKY);
     menuTitle.setTypeface(Typeface.DEFAULT_BOLD);
-    button("Saved Messages", this::saved);
-    toggle(
-        "Notifications",
-        NotifyService.enabled(this),
-        on -> {
-          if (on
+    menuRow(R.drawable.saved, 0xff2b95e9, "Saved Messages", "Notes to yourself", this::saved);
+    gap(8);
+    boolean on = NotifyService.enabled(this);
+    TextView alerts =
+        menuRow(R.drawable.bell, 0xfff0932b, "Notifications", on ? "On" : "Off", null);
+    boolean[] state = {on};
+    alerts.setCompoundDrawablePadding(dp(10));
+    alerts.setCompoundDrawables(
+        alerts.getCompoundDrawables()[0], null, Tiles.switchLook(this, on), null);
+    alerts.setOnClickListener(
+        v -> {
+          state[0] = !state[0];
+          if (state[0]
               && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                   != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 12);
-          NotifyService.set(this, on);
+          NotifyService.set(this, state[0]);
+          alerts.setCompoundDrawables(
+              alerts.getCompoundDrawables()[0], null, Tiles.switchLook(this, state[0]), null);
+          menuNote.setVisibility(state[0] ? View.VISIBLE : View.GONE);
         });
-    button("Updates", this::updates);
-    button(
+    menuRow(
+        R.drawable.refresh,
+        0xff34c38f,
+        "Updates",
+        "WearTG " + Updates.installed(this).versionName,
+        this::updates);
+    gap(8);
+    menuRow(
+        R.drawable.logout,
+        0xffe5484d,
         "Sign out",
+        "Telegram account",
         () ->
             confirm(
                 "End this Telegram session?",
                 "Sign out",
                 () -> call(obj("logOut"), r -> {}),
                 this::menu));
-    if (NotifyService.enabled(this))
-      note("Notifications keep WearTG running in the background and use more battery.");
-    note("WearTG " + Updates.installed(this).versionName + " • Unofficial client");
+    menuNote = note("Notifications keep WearTG running in the background and use more battery.");
+    menuNote.setVisibility(on ? View.VISIBLE : View.GONE);
+    note("Unofficial Telegram client");
   }
+
+  private TextView menuNote;
 
   private String describe(JSONObject message) {
     JSONObject c = child(message, "content");
@@ -1713,7 +1718,11 @@ public final class MainActivity extends WatchActivity {
       bubble.addView(channel, -1, -2);
     }
     String body = media == null ? describe(m) : child(content, "caption").optString("text");
-    if (media != null) design.preview(bubble, media, () -> showMedia(media));
+    int mediaAt = -1;
+    if (media != null) {
+      design.preview(bubble, media, () -> showMedia(media));
+      if (media.kind != MediaItem.Kind.AUDIO) mediaAt = bubble.getChildCount() - 1;
+    }
     boolean sticker = type(content).equals("messageSticker");
     if (sticker) {
       JSONObject s = child(content, "sticker");
@@ -1724,6 +1733,7 @@ public final class MainActivity extends WatchActivity {
       if (MediaItem.valid(f)) {
         ImageView art = new ImageView(this);
         bubble.addView(art, dp(76), dp(76));
+        mediaAt = bubble.getChildCount() - 1;
         images.load(art, f, dp(76));
         body = "";
       }
@@ -1736,6 +1746,7 @@ public final class MainActivity extends WatchActivity {
       map.setClipToOutline(true);
       map.setContentDescription("Map preview");
       bubble.addView(map, dp(out ? 186 : 172), dp(104));
+      mediaAt = bubble.getChildCount() - 1;
       loadMap(map, where, 132, 84);
       map.setOnClickListener(v -> locationScreen(m));
       map.setOnLongClickListener(v -> bubble.performLongClick());
@@ -1763,7 +1774,22 @@ public final class MainActivity extends WatchActivity {
         .forEach((emoji, r) -> counts.append(emoji).append(r.optInt("total_count")).append(" "));
     TextView clock = design.text(counts + time, 10, out ? 0xffd5ecff : ChatUI.GRAY, false);
     clock.setGravity(Gravity.END);
-    if (inline) {
+    if (mediaAt >= 0 && body.isEmpty()) {
+      // On media the time is a small translucent chip on the picture itself.
+      View target = bubble.getChildAt(mediaAt);
+      ViewGroup.LayoutParams tp = target.getLayoutParams();
+      bubble.removeViewAt(mediaAt);
+      FrameLayout holder = new FrameLayout(this);
+      holder.addView(target, new FrameLayout.LayoutParams(-1, -1));
+      clock.setTextColor(Color.WHITE);
+      clock.setPadding(dp(6), dp(2), dp(6), dp(2));
+      clock.setBackground(design.shape(0x99000000, 10));
+      FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+      cp.rightMargin = dp(6);
+      cp.bottomMargin = dp(6);
+      holder.addView(clock, cp);
+      bubble.addView(holder, mediaAt, tp);
+    } else if (inline) {
       clock.setPadding(dp(10), 0, 0, dp(3));
       inlineRow.addView(clock, -2, -2);
     } else bubble.addView(clock, -1, -2);
@@ -1778,7 +1804,7 @@ public final class MainActivity extends WatchActivity {
           actions(m);
           return true;
         });
-    int width = media != null ? dp(out ? 176 : 168) : ViewGroup.LayoutParams.WRAP_CONTENT;
+    int width = media != null && media.kind != MediaItem.Kind.AUDIO ? dp(out ? 176 : 168) : ViewGroup.LayoutParams.WRAP_CONTENT;
     wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
     WatchScroll.module(wrap, bubble);
     rows.put(m.optLong("id"), wrap);
@@ -1818,8 +1844,7 @@ public final class MainActivity extends WatchActivity {
   /** Profile: avatar, name and status, then round action buttons (not a list of text rows). */
   private void options() {
     screen(null, this::latest);
-    list.setPadding(dp(10), dp(40), dp(10), dp(34));
-    if (design != null) clockPill();
+    list.setPadding(dp(12), dp(30), dp(12), dp(34));
     FrameLayout face = new FrameLayout(this);
     LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(58), dp(58));
     fl.gravity = Gravity.CENTER_HORIZONTAL;
@@ -1977,17 +2002,19 @@ public final class MainActivity extends WatchActivity {
     @SuppressWarnings("unchecked")
     List<View> group = (List<View>) anchor.getTag();
     LinearLayout row = design.line(true);
-    row.setPadding(dp(16), dp(8), dp(16), dp(8));
+    row.setPadding(dp(16), dp(9), dp(16), dp(10));
     row.setGravity(Gravity.CENTER_HORIZONTAL);
     TextView l = new TextView(this);
     l.setGravity(Gravity.CENTER);
-    l.setText(label);
-    Ui.size(l, 12);
-    l.setTextColor(0xff9d9da3);
+    l.setText(label.toUpperCase(Locale.ROOT));
+    Ui.size(l, 10);
+    l.setLetterSpacing(.08f);
+    l.setTextColor(0xff7fb8ea);
     TextView v = new TextView(this);
     v.setText(value);
     v.setGravity(Gravity.CENTER);
-    Ui.size(v, 16);
+    v.setPadding(0, dp(2), 0, 0);
+    Ui.size(v, 15);
     v.setTextColor(Color.WHITE);
     row.addView(l);
     row.addView(v);
@@ -1999,7 +2026,7 @@ public final class MainActivity extends WatchActivity {
       float big = dp(24), small = dp(12);
       float top = i == 0 ? big : small, bottom = i == group.size() - 1 ? big : small;
       GradientDrawable g = new GradientDrawable();
-      g.setColor(0xff202023);
+      g.setColor(0xff1d1d21);
       g.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
       group.get(i).setBackground(g);
     }
@@ -2139,7 +2166,7 @@ public final class MainActivity extends WatchActivity {
     popupStart();
     android.app.Dialog mine = popup;
     TextView quote = note(describe(m));
-    quote.setMaxLines(4);
+    quote.setMaxLines(2);
     quote.setEllipsize(TextUtils.TruncateAt.END);
     if (type(content).equals("messagePoll")) note("Open this poll on your phone");
     MediaItem media = MediaItem.from(m);

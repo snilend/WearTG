@@ -101,7 +101,7 @@ final class Telegram {
     List<JSONObject> asc = new ArrayList<>();
     long id = 40;
     for (int i = 0; i < 22; i++, id++) {
-      JSONObject body = i == 4 ? photo : i == 9 ? venue : i == 20 ? voice : i == 15 ? place : text(words[i % words.length]);
+      JSONObject body = i == 19 ? photo : i == 9 ? venue : i == 20 ? voice : i == 15 ? place : text(words[i % words.length]);
       asc.add(msg(chat, id, i % 3 == 1, 1 + i % 4, body));
     }
     asc.addAll(outgoing);
