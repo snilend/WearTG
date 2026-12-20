@@ -360,6 +360,40 @@ public final class MainActivity extends WatchActivity {
     return t;
   }
 
+  private android.graphics.drawable.Drawable switchLook(boolean on) {
+    GradientDrawable track = new GradientDrawable();
+    track.setColor(on ? 0xff189af7 : 0xff48484e);
+    track.setCornerRadius(dp(13));
+    track.setSize(dp(44), dp(26));
+    GradientDrawable thumb = new GradientDrawable();
+    thumb.setShape(GradientDrawable.OVAL);
+    thumb.setColor(Color.WHITE);
+    thumb.setSize(dp(20), dp(20));
+    android.graphics.drawable.LayerDrawable look =
+        new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[] {track, thumb});
+    look.setLayerGravity(
+        1, (on ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
+    look.setLayerInset(1, dp(3), 0, dp(3), 0);
+    look.setBounds(0, 0, dp(44), dp(26));
+    return look;
+  }
+
+  /** A row with an on/off switch; flips instantly and reports the new state. */
+  private TextView toggle(String s, boolean on, Consumer<Boolean> change) {
+    boolean[] state = {on};
+    TextView t = tile(s, Color.WHITE, PANEL, () -> {});
+    t.setCompoundDrawablePadding(dp(8));
+    t.setCompoundDrawables(null, null, switchLook(on), null);
+    t.setOnClickListener(
+        v -> {
+          state[0] = !state[0];
+          t.setCompoundDrawables(null, null, switchLook(state[0]), null);
+          change.accept(state[0]);
+        });
+    return t;
+  }
+
   private TextView button(String s, Runnable action) {
     return tile(s, Color.WHITE, PANEL, action);
   }
@@ -1013,16 +1047,15 @@ public final class MainActivity extends WatchActivity {
   private void menu() {
     screen("Menu", this::home);
     button("Saved Messages", this::saved);
-    button(
-        "Notifications: " + (NotifyService.enabled(this) ? "On" : "Off"),
-        () -> {
-          boolean on = !NotifyService.enabled(this);
+    toggle(
+        "Notifications",
+        NotifyService.enabled(this),
+        on -> {
           if (on
               && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                   != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 12);
           NotifyService.set(this, on);
-          menu();
         });
     button("Updates", this::updates);
     button(
@@ -1630,12 +1663,6 @@ public final class MainActivity extends WatchActivity {
           boolean pin0 = pinned;
           LinearLayout row1 = design.line(false);
           row1.setPadding(0, dp(6), 0, dp(4));
-          row1.addView(
-              actionCell(
-                  R.drawable.bell,
-                  muted ? "Unmute" : "Mute",
-                  muted ? 0xff189af7 : 0xff202023,
-                  () -> muteChoice(settings, muted)));
           row1.addView(actionCell(R.drawable.pin, "Pinned", 0xff202023, this::pinned));
           String verb = group ? "Leave" : "Delete";
           row1.addView(
@@ -1665,6 +1692,7 @@ public final class MainActivity extends WatchActivity {
                                   }),
                           this::options)));
           add(row1);
+          toggle("Mute", muted, on -> muteChoice(settings, !on));
           add(details);
         });
   }
@@ -1756,7 +1784,7 @@ public final class MainActivity extends WatchActivity {
       settings.remove("@extra");
       call(
           obj("setChatNotificationSettings", "chat_id", chat, "notification_settings", settings),
-          r -> latest());
+          r -> {});
     } catch (JSONException ignored) {
       toast("Unable to change mute");
     }
