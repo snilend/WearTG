@@ -124,6 +124,7 @@ public final class WatchScroll extends ScrollView {
   @Override
   public boolean dispatchTouchEvent(MotionEvent event) {
     if (event.getActionMasked() == MotionEvent.ACTION_DOWN) stopRotary();
+    trackSwipe(event);
     return super.dispatchTouchEvent(event);
   }
 
@@ -183,6 +184,29 @@ public final class WatchScroll extends ScrollView {
           else outline.setConvexPath(a.path);
         }
       };
+
+  private java.util.function.IntConsumer swipe;
+  private float downX, downY;
+
+  /** Horizontal swipes that start near the centre (not at the edge) report -1 / +1. */
+  void onSwipe(java.util.function.IntConsumer handler) {
+    swipe = handler;
+  }
+
+  private void trackSwipe(MotionEvent e) {
+    if (swipe != null) {
+      if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        downX = e.getX();
+        downY = e.getY();
+      } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+        float dx = e.getX() - downX, dy = e.getY() - downY;
+        float mid = Math.abs(downX - getWidth() * .5f);
+        if (mid < getWidth() * .3f
+            && Math.abs(dx) > 40 * density
+            && Math.abs(dx) > 2 * Math.abs(dy)) swipe.accept(dx < 0 ? 1 : -1);
+      }
+    }
+  }
 
   /** Declare which child of a row is the visible module (for example a bubble inside a row). */
   static void module(View row, View module) {

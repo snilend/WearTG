@@ -200,55 +200,22 @@ final class ChatUI {
     return l;
   }
 
-  /**
-   * Input capsule at the end of the conversation. It reaches below the screen so the round bezel
-   * trims it into an arch; the side buttons sit higher, following the curve. A pending reply is
-   * quoted in a small card above it.
-   */
-  LinearLayout composer(Runnable plus, Runnable write, Runnable voice, String quote, Runnable cancel) {
-    LinearLayout box = line(true);
-    box.setGravity(Gravity.CENTER_HORIZONTAL);
-    if (quote != null) {
-      LinearLayout card = line(false);
-      card.setGravity(Gravity.CENTER_VERTICAL);
-      card.setBackground(shape(0xff1f2a36, 16));
-      card.setPadding(d(12), d(4), d(4), d(4));
-      TextView word = text("Reply", 10, ACCENT, true);
-      LinearLayout copy = line(true);
-      copy.addView(word);
-      TextView line = text(quote, 11, 0xffd0d0d6, false);
-      line.setMaxLines(1);
-      line.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      copy.addView(line);
-      card.addView(copy, stretch());
-      ImageButton close = icon(R.drawable.close, "Cancel reply", 26, 0xff34404d, cancel);
-      card.addView(close, d(26), d(26));
-      LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(d(150), -2);
-      cp.bottomMargin = d(4);
-      box.addView(card, cp);
-    }
-    LinearLayout capsule = line(false);
-    capsule.setBackground(shape(0xff1a1a1d, 28));
-    capsule.setPadding(d(8), d(5), d(8), d(14));
-    ImageButton add = icon(R.drawable.plus, "Attachments and stickers", 34, 0xff2c2c31, plus);
-    LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(d(34), d(34));
-    ap.bottomMargin = d(10); // side buttons follow the curve of the bottom edge
-    capsule.addView(add, ap);
-    TextView field = text(quote == null ? "Message" : "Reply…", 13, 0xffd0d0d6, false);
-    field.setGravity(Gravity.CENTER);
-    press(field, shape(0xff2c2c31, 22), write);
-    LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, d(38), 1);
-    fp.leftMargin = d(4);
-    fp.rightMargin = d(4);
-    capsule.addView(field, fp);
-    ImageButton mic = icon(R.drawable.mic, "Voice note", 34, 0xff0088ec, voice);
-    LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(d(34), d(34));
-    mp.bottomMargin = d(10);
-    capsule.addView(mic, mp);
-    LinearLayout.LayoutParams capsuleParams = new LinearLayout.LayoutParams(-1, -2);
-    capsuleParams.bottomMargin = -d(12);
-    box.addView(capsule, capsuleParams);
-    return box;
+  /** Small card quoting the message being replied to, with a cancel button. */
+  LinearLayout replyCard(String quote, Runnable cancel) {
+    LinearLayout card = line(false);
+    card.setGravity(Gravity.CENTER_VERTICAL);
+    card.setBackground(shape(0xf01f2a36, 16));
+    card.setPadding(d(12), d(4), d(4), d(4));
+    LinearLayout copy = line(true);
+    copy.addView(text("Reply", 10, ACCENT, true));
+    TextView line = text(quote, 11, 0xffd0d0d6, false);
+    line.setMaxLines(1);
+    line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    copy.addView(line);
+    card.addView(copy, stretch());
+    ImageButton close = icon(R.drawable.close, "Cancel reply", 26, 0xff34404d, cancel);
+    card.addView(close, d(26), d(26));
+    return card;
   }
 
   LinearLayout bubble(boolean out) {

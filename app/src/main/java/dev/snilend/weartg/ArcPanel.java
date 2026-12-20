@@ -1,0 +1,169 @@
+package dev.snilend.weartg;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PointF;
+import android.graphics.Region;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.view.MotionEvent;
+import android.view.View;
+
+/**
+ * A curved band concentric with the round bezel with its label bent along it: the chat title at
+ * the top, the message field at the bottom. It covers the screen but only the band takes touches.
+ */
+final class ArcPanel extends View {
+  static final float THICK = 26, GAP = 5;
+  static final float BOTTOM_HALF = 26; // centre-line half sweep, degrees
+
+  private final boolean top;
+  private float topHalf = 20, avatarAt, textFrom, groupEnd;
+  private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+  private final Path arc = new Path(), centre = new Path(), outline = new Path();
+  private final RectF box = new RectF();
+  private final Region hit = new Region(), clip = new Region();
+  private final float unit;
+  private String label = "";
+  private Runnable click;
+  private boolean down;
+
+  ArcPanel(Context c, boolean top, String label) {
+    super(c);
+    this.top = top;
+    this.label = label;
+    unit = Ui.unit(c);
+    band.setStyle(Paint.Style.STROKE);
+    band.setStrokeCap(Paint.Cap.ROUND);
+    band.setStrokeWidth(THICK * unit);
+    band.setColor(0xf0242428);
+    text.setColor(top ? 0xffffffff : 0xffd0d0d6);
+    text.setTextSize(13 * unit);
+    text.setTypeface(top ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+    if (top) fitToTitle();
+  }
+
+  private float deg(float units) {
+    return (float) Math.toDegrees(units * unit / orbit(getContext()));
+  }
+
+  /** Size the band to its content: avatar and name centred together as one group. */
+  private void fitToTitle() {
+    float room = 80 * unit;
+    CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
+    float width = text.measureText(fit, 0, fit.length()) / unit;
+    float base = orbit(getContext()) - text.getTextSize() * .36f;
+    float textDeg = (float) Math.toDegrees(width * unit / base);
+    float group = (deg(24 + 5) + textDeg) / 2;
+    topHalf = Math.max(10, group - deg(10));
+    avatarAt = -group + deg(12);
+    textFrom = -group + deg(29);
+    groupEnd = group + deg(4);
+  }
+
+  /** Where the avatar's centre sits on the band, degrees from the top. */
+  float avatarDegrees() {
+    return avatarAt;
+  }
+
+  void setText(String value) {
+    label = value;
+    invalidate();
+  }
+
+  void click(Runnable action) {
+    click = action;
+  }
+
+  private float screen() {
+    android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+    return Math.min(m.widthPixels, m.heightPixels) * .5f;
+  }
+
+  static float orbit(Context c) {
+    android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
+    return Math.min(m.widthPixels, m.heightPixels) * .5f - (GAP + THICK * .5f) * Ui.unit(c);
+  }
+
+  /** Centre of a point on the band's orbit; degrees run from the middle of the band, right is positive. */
+  static PointF at(Context c, boolean top, float degrees) {
+    android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
+    float r = Math.min(m.widthPixels, m.heightPixels) * .5f, o = orbit(c);
+    double a = Math.toRadians(degrees);
+    return new PointF(r + o * (float) Math.sin(a), r + (top ? -1 : 1) * o * (float) Math.cos(a));
+  }
+
+  @Override
+  protected void onMeasure(int w, int h) {
+    int side = Math.round(screen() * 2);
+    setMeasuredDimension(side, side);
+  }
+
+  private float half() {
+    return top ? topHalf : BOTTOM_HALF;
+  }
+
+  @Override
+  protected void onSizeChanged(int w, int h, int ow, int oh) {
+    float c = w * .5f, r = orbit(getContext());
+    box.set(c - r, c - r, c + r, c + r);
+    centre.reset();
+    centre.addArc(box, (top ? 270 : 90) - half(), 2 * half());
+    outline.reset();
+    band.getFillPath(centre, outline);
+    clip.set(0, 0, w, h);
+    hit.setPath(outline, clip);
+  }
+
+  @Override
+  protected void onDraw(Canvas canvas) {
+    canvas.drawPath(centre, band);
+    float c = getWidth() * .5f, r = orbit(getContext());
+    float size = text.getTextSize();
+    if (top) {
+      // Left end is taken by the avatar; the name runs along the rest of the band.
+      float from = textFrom, to = groupEnd;
+      float base = r - size * .36f;
+      float room = (float) Math.toRadians(to - from) * base;
+      CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
+      float sweep = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
+      arc.reset();
+      arc.addArc(c - base, c - base, c + base, c + base, 270 + from, sweep);
+      canvas.drawTextOnPath(fit.toString(), arc, 0, 0, text);
+    } else {
+      float base = r + size * .36f;
+      float room = (float) Math.toRadians(2 * (half() - 4)) * base;
+      CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
+      float sweep = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
+      arc.reset();
+      // Bottom text reads left to right, so the path runs counter-clockwise.
+      arc.addArc(c - base, c - base, c + base, c + base, 90 + sweep * .5f, -sweep);
+      canvas.drawTextOnPath(fit.toString(), arc, 0, 0, text);
+    }
+  }
+
+  @Override
+  public boolean onTouchEvent(MotionEvent e) {
+    if (click == null) return false;
+    boolean inside = hit.contains(Math.round(e.getX()), Math.round(e.getY()));
+    switch (e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        down = inside;
+        return inside;
+      case MotionEvent.ACTION_UP:
+        if (down && inside) click.run();
+        down = false;
+        return true;
+      case MotionEvent.ACTION_CANCEL:
+        down = false;
+        return true;
+      default:
+        return down;
+    }
+  }
+}

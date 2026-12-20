@@ -5,6 +5,7 @@ import static dev.snilend.weartg.Telegram.*;
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
+import android.graphics.PointF;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.os.*;
@@ -941,7 +942,7 @@ public final class MainActivity extends WatchActivity {
       View strip = folderStrip(reload);
       strip.setTag("keep");
       LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-      sp.leftMargin = sp.rightMargin = dp(68);
+      sp.leftMargin = sp.rightMargin = dp(52);
       sp.bottomMargin = dp(4);
       list.addView(strip, sp);
       if (design != null) homeChrome(search);
@@ -1052,63 +1053,73 @@ public final class MainActivity extends WatchActivity {
 
   /** Folder tabs above the chat list: "All chats" plus the user's Telegram folders. */
   private View folderStrip(Runnable reload) {
-    HorizontalScrollView strip = new HorizontalScrollView(this);
-    strip.setHorizontalScrollBarEnabled(false);
-    strip.setHorizontalFadingEdgeEnabled(true);
-    strip.setFadingEdgeLength(dp(18));
-    LinearLayout tabs = new LinearLayout(this);
-    strip.addView(tabs);
-    boolean known = folderId <= 0;
-    TextView archived = folderChip("Archive", folderId == -1, () -> { folderId = -1; reload.run(); });
-    archived.setTextColor(folderId == -1 ? 0xff241a00 : 0xffffc857);
-    GradientDrawable gold = new GradientDrawable();
-    gold.setColor(folderId == -1 ? 0xffffc857 : 0xff3a2f12);
-    gold.setCornerRadius(dp(18));
-    archived.setBackground(gold);
-    tabs.addView(archived);
-    tabs.addView(folderChip("All", folderId == 0, () -> { folderId = 0; reload.run(); }));
+    // One folder at a time in the centre with arrows either side; a swipe near the middle of
+    // the screen does the same. Order: Archive, All, then the user's folders.
+    List<Integer> ids = new ArrayList<>();
+    List<String> names = new ArrayList<>();
+    ids.add(-1);
+    names.add("Archive");
+    ids.add(0);
+    names.add("All");
     for (int i = 0; i < td.folders.length(); i++) {
       JSONObject f = td.folders.optJSONObject(i);
       if (f == null) continue;
-      int id = f.optInt("id");
-      if (id == folderId) known = true;
       String name = child(child(f, "name"), "text").optString("text");
       if (name.isEmpty()) name = f.optString("title", "Folder");
-      tabs.addView(folderChip(name, id == folderId, () -> { folderId = id; reload.run(); }));
+      ids.add(f.optInt("id"));
+      names.add(name);
     }
-    if (!known) folderId = 0;
-    strip.post(
-        () -> {
-          for (int i = 0; i < tabs.getChildCount(); i++) {
-            View chip = tabs.getChildAt(i);
-            if ("on".equals(chip.getTag()))
-              strip.scrollTo(chip.getLeft() - (strip.getWidth() - chip.getWidth()) / 2, 0);
-          }
-        });
-    return strip;
+    int at = ids.indexOf(folderId);
+    if (at < 0) {
+      folderId = 0;
+      at = 1;
+    }
+    final int current = at;
+    Consumer<Integer> go =
+        step -> {
+          int to = current + step;
+          if (to < 0 || to >= ids.size()) return;
+          folderId = ids.get(to);
+          reload.run();
+        };
+    scroll.onSwipe(step -> go.accept(step));
+    LinearLayout bar = design.line(false);
+    bar.setGravity(Gravity.CENTER);
+    boolean archive = folderId == -1;
+    TextView name = new TextView(this);
+    name.setText(names.get(current));
+    Ui.size(name, 14);
+    name.setTypeface(Typeface.DEFAULT_BOLD);
+    name.setSingleLine(true);
+    name.setEllipsize(TextUtils.TruncateAt.END);
+    name.setGravity(Gravity.CENTER);
+    name.setPadding(dp(8), 0, dp(8), 0);
+    name.setTextColor(archive ? 0xff241a00 : Color.WHITE);
+    GradientDrawable pill = new GradientDrawable();
+    pill.setColor(archive ? 0xffffc857 : 0xff189af7);
+    pill.setCornerRadius(dp(18));
+    name.setBackground(pill);
+    bar.addView(arrow("‹", current > 0, () -> go.accept(-1)), dp(30), dp(30));
+    LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, dp(34), 1);
+    np.leftMargin = np.rightMargin = dp(6);
+    bar.addView(name, np);
+    bar.addView(arrow("›", current < ids.size() - 1, () -> go.accept(1)), dp(30), dp(30));
+    return bar;
   }
 
-  private TextView folderChip(String name, boolean on, Runnable action) {
-    TextView chip = new TextView(this);
-    chip.setText(name);
-    Ui.size(chip, 13);
-    chip.setSingleLine(true);
-    chip.setMaxWidth(dp(110));
-    chip.setEllipsize(TextUtils.TruncateAt.END);
-    chip.setGravity(Gravity.CENTER);
-    chip.setPadding(dp(12), 0, dp(12), 0);
-    chip.setTextColor(on ? Color.WHITE : MUTED);
-    GradientDrawable shape = new GradientDrawable();
-    shape.setColor(on ? 0xff189af7 : PANEL);
-    shape.setCornerRadius(dp(18));
-    chip.setBackground(shape);
-    chip.setOnClickListener(v -> action.run());
-    if (on) chip.setTag("on");
-    chip.setFilterTouchesWhenObscured(true);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
-    lp.rightMargin = dp(6);
-    chip.setLayoutParams(lp);
-    return chip;
+  private TextView arrow(String glyph, boolean enabled, Runnable action) {
+    TextView t = new TextView(this);
+    t.setText(glyph);
+    Ui.size(t, 20);
+    t.setGravity(Gravity.CENTER);
+    t.setTextColor(enabled ? Color.WHITE : 0xff55555c);
+    GradientDrawable g = new GradientDrawable();
+    g.setShape(GradientDrawable.OVAL);
+    g.setColor(0xff2c2c31);
+    t.setBackground(g);
+    if (enabled) t.setOnClickListener(v -> action.run());
+    t.setContentDescription(glyph.equals("‹") ? "Previous folder" : "Next folder");
+    return t;
   }
 
   private void contacts() {
@@ -1303,33 +1314,56 @@ public final class MainActivity extends WatchActivity {
   private void renderHistory(long before, String query) {
     boolean live = before == 0 && query.isEmpty();
     liveThread = live;
-    LinearLayout header = design.line(false);
-    header.setGravity(Gravity.CENTER_VERTICAL);
-    header.setPadding(dp(18), 0, dp(20), 0);
-    header.setBackground(new ArcBack(this, 0xf0242428, dp((int) ArcClock.GAP)));
-    FrameLayout head = new FrameLayout(this);
-    head.addView(design.avatar(title, chat, null, 22), dp(22), dp(22));
-    header.addView(head, dp(22), dp(22));
-    TextView h = design.text(title, 12, Color.WHITE, true);
-    h.setMaxLines(1);
-    h.setMaxWidth(dp(72));
-    h.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    h.setPadding(dp(6), 0, 0, 0);
-    header.addView(h, new LinearLayout.LayoutParams(-2, -2));
-    header.setOnClickListener(v -> options());
+    ArcPanel header = new ArcPanel(this, true, title);
+    header.click(this::options);
     header.setContentDescription("Chat profile");
-    // Translucent panel pinned above the scrolling conversation.
-    list.setPadding(dp(8), dp(52), dp(8), 0);
+    FrameLayout head = new FrameLayout(this);
+    head.addView(design.avatar(title, chat, null, 24), dp(24), dp(24));
+    list.setPadding(dp(8), dp(44), dp(8), 0);
     scroll.setGentle(true);
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
     FrameLayout root = new FrameLayout(this);
     holder.removeView(scroll);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-    FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    bar.topMargin = dp((int) ArcClock.GAP);
-    
-    bar.height = dp((int) ArcClock.THICKNESS);
-    root.addView(header, bar);
+    root.addView(header, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+    PointF face = ArcPanel.at(this, true, header.avatarDegrees());
+    FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
+    hp.leftMargin = Math.round(face.x - dp(12));
+    hp.topMargin = Math.round(face.y - dp(12));
+    head.setOnClickListener(v -> options());
+    root.addView(head, hp);
+    if (live) {
+      ArcPanel field = new ArcPanel(this, false, replyId == 0 ? "Message" : "Reply…");
+      field.click(() -> compose(replyId, null, ""));
+      root.addView(field, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+      float edgeAngle = ArcPanel.BOTTOM_HALF + 24;
+      PointF plusAt = ArcPanel.at(this, false, -edgeAngle), micAt = ArcPanel.at(this, false, edgeAngle);
+      ImageButton plus = design.icon(R.drawable.plus, "Attachments and stickers", 32, 0xff2c2c31, this::attachments);
+      ringed(plus);
+      ImageButton mic = design.icon(R.drawable.mic, "Voice note", 32, 0xff0088ec, () -> voice(replyId));
+      ringed(mic);
+      GradientDrawable blue = new GradientDrawable();
+      blue.setShape(GradientDrawable.OVAL);
+      blue.setColor(0xff0088ec);
+      blue.setStroke(dp(2), 0xff000000);
+      mic.setBackground(blue);
+      for (Object[] spec : new Object[][] {{plus, plusAt}, {mic, micAt}}) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP | Gravity.START);
+        PointF at = (PointF) spec[1];
+        lp.leftMargin = Math.round(at.x - dp(16));
+        lp.topMargin = Math.round(at.y - dp(16));
+        root.addView((View) spec[0], lp);
+      }
+      if (replyId != 0) {
+        LinearLayout card = design.replyCard(replyPreview, () -> {
+          replyId = 0;
+          latest();
+        });
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(150), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        cp.bottomMargin = dp((int) (ArcPanel.GAP + ArcPanel.THICK + 4));
+        root.addView(card, cp);
+      }
+    }
     root.setTag("wt-root");
     setContentView(root);
     long target = chat;
@@ -1340,7 +1374,7 @@ public final class MainActivity extends WatchActivity {
         info -> {
           if (isDestroyed() || !ready || style != design) return;
           head.removeAllViews();
-          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 22), dp(22), dp(22));
+          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), dp(24), dp(24));
         });
     TextView status = note("Loading…");
     pendingRows.clear();
@@ -1364,17 +1398,8 @@ public final class MainActivity extends WatchActivity {
             if (m != null && m.optLong("id") != before) add(messageRow(m));
           }
           if (live) {
-            LinearLayout composer =
-                design.composer(
-                    this::attachments,
-                    () -> compose(replyId, null, ""),
-                    () -> voice(replyId),
-                    replyId == 0 ? null : replyPreview,
-                    () -> {
-                      replyId = 0;
-                      latest();
-                    });
-            composer.setPadding(dp(34), dp(3), dp(34), 0);
+            LinearLayout composer = design.line(false);
+            composer.setMinimumHeight(dp(replyId == 0 ? 58 : 96));
             composer.setTag("keep");
             add(composer);
             composerView = composer;
@@ -1390,7 +1415,7 @@ public final class MainActivity extends WatchActivity {
                       if (live && count > 0 && current == scroll) {
                         HistoryLoader loader =
                             new HistoryLoader(
-                                h,
+                                header,
                                 list.indexOfChild(status) + 1,
                                 messages.optJSONObject(count - 1).optLong("id"));
                         current.setOnScrollChangeListener(
@@ -1433,13 +1458,13 @@ public final class MainActivity extends WatchActivity {
   // conversation never has to compete with a navigation row.
   private final class HistoryLoader {
     final WatchScroll owner = scroll;
-    final TextView heading;
+    final ArcPanel heading;
     final String name = title;
     final int firstRow;
     long cursor;
     boolean loading;
 
-    HistoryLoader(TextView heading, int firstRow, long cursor) {
+    HistoryLoader(ArcPanel heading, int firstRow, long cursor) {
       this.firstRow = firstRow;
       this.heading = heading;
       this.cursor = cursor;
@@ -1448,7 +1473,7 @@ public final class MainActivity extends WatchActivity {
     void load() {
       if (loading || cursor == 0 || scroll != owner || isDestroyed() || !ready) return;
       loading = true;
-      heading.setOnClickListener(v -> options());
+      heading.click(MainActivity.this::options);
       heading.setText("Loading…");
       td.send(
           obj(
@@ -1469,7 +1494,7 @@ public final class MainActivity extends WatchActivity {
             if (scroll != owner || isDestroyed() || !ready) return;
             if (type(result).equals("error")) {
               heading.setText("Retry");
-              heading.setOnClickListener(v -> load());
+              heading.click(this::load);
               return;
             }
             JSONArray rows = result.optJSONArray("messages");
