@@ -215,6 +215,13 @@ public final class WatchScroll extends ScrollView {
     }
   }
 
+  private static final java.util.WeakHashMap<View, View> COMPANIONS = new java.util.WeakHashMap<>();
+
+  /** A view of the row that rides along with its module (a bubble's avatar), scaled the same way. */
+  static void companion(View row, View mate) {
+    COMPANIONS.put(row, mate);
+  }
+
   /** Declare which child of a row is the visible module (for example a bubble inside a row). */
   static void module(View row, View module) {
     MODULES.put(row, module);
@@ -225,7 +232,7 @@ public final class WatchScroll extends ScrollView {
    * concentric with the screen and its corners rounded. Modules fully inside are untouched.
    */
   private static final class Entry {
-    View v;
+    View v, row;
     float ox, oy, w, h, s = 1, shift;
   }
 
@@ -245,6 +252,7 @@ public final class WatchScroll extends ScrollView {
       if (v == null) v = row;
       Entry e = new Entry();
       e.v = v;
+      e.row = row;
       e.ox = list.getLeft() + row.getLeft() + (v == row ? 0 : v.getLeft());
       e.oy = list.getTop() + row.getTop() - scroll + (v == row ? 0 : v.getTop());
       e.w = v.getWidth();
@@ -258,6 +266,12 @@ public final class WatchScroll extends ScrollView {
         e.v.setScaleX(1);
         e.v.setScaleY(1);
         e.v.setTranslationY(0);
+        View mate0 = COMPANIONS.get(e.row);
+        if (mate0 != null) {
+          mate0.setScaleX(1);
+          mate0.setScaleY(1);
+          mate0.setTranslationY(0);
+        }
         Arch arch = ARCHES.get(e.v);
         if (arch != null && arch.cut) {
           arch.cut = false;
@@ -320,6 +334,14 @@ public final class WatchScroll extends ScrollView {
       float r = Math.min(h * .5f, 24 * density);
       float allow = edge - r * .3f;
       Arch arch = ARCHES.get(v);
+      View mate = COMPANIONS.get(e.row);
+      if (mate != null) {
+        mate.setPivotX(mate.getWidth() * .5f);
+        mate.setPivotY(mate.getHeight() * .5f);
+        mate.setScaleX(sc);
+        mate.setScaleY(sc);
+        mate.setTranslationY(shift);
+      }
       v.setPivotX(w * .5f);
       v.setPivotY(h * .5f);
       if (v.getScaleX() != sc) {
@@ -363,13 +385,13 @@ public final class WatchScroll extends ScrollView {
     }
   }
 
-  private static final float MIN_SCALE = .4f;
+  private static final float MIN_SCALE = .3f;
   private static final float CURVE_MIN = .55f;
 
   private static boolean fitsContent(
       float mx, float my, float w, float h, float s, float towards,
       float cx, float cy, float edge, float density) {
-    float pad = Math.min(20 * density * s, Math.min(w, h) * s * .3f);
+    float pad = Math.min(8 * density * s, Math.min(w, h) * s * .2f);
     float centre = my + (1 - s) * h * .5f * towards;
     return fits(mx, centre, w * s - 2 * pad, h * s - 2 * pad, cx, cy, edge);
   }

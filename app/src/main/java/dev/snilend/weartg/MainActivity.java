@@ -1687,6 +1687,7 @@ public final class MainActivity extends WatchActivity {
       ChatUI style = design;
       FrameLayout face = new FrameLayout(this);
       wrap.addView(face, dp(20), dp(20));
+      WatchScroll.companion(wrap, face);
       design.gap(wrap, 4);
       TextView author = design.text("…", 11, ChatUI.ACCENT, true);
       if (!bare && media == null) bubble.addView(author, -1, -2);
