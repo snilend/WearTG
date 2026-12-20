@@ -40,7 +40,11 @@ final class Telegram {
   private int client;
   private int sequence;
   JSONObject auth;
+  JSONArray folders = new JSONArray();
   Consumer<JSONObject> listener;
+  /** Background observer (message notifications); sees every unsolicited update. */
+  Consumer<JSONObject> observer;
+  private boolean parametersSent;
 
   private Telegram() {
     nativeApi.execute(obj("setLogStream", "log_stream", obj("logStreamEmpty")).toString());
@@ -67,6 +71,7 @@ final class Telegram {
     if (auth == null || !type(auth).equals("authorizationStateClosed")) return;
     pending.clear();
     auth = null;
+    parametersSent = false;
     client = nativeApi.createClientId();
     send(obj("getOption", "name", "version"), r -> {});
   }
@@ -79,7 +84,10 @@ final class Telegram {
       return;
     }
     if (type(event).equals("updateAuthorizationState")) auth = child(event, "authorization_state");
+    if (type(event).equals("updateChatFolders") && event.optJSONArray("chat_folders") != null)
+      folders = event.optJSONArray("chat_folders");
     if (listener != null) listener.accept(event);
+    if (observer != null) observer.accept(event);
   }
 
   void send(JSONObject request, Consumer<JSONObject> callback) {
@@ -97,5 +105,42 @@ final class Telegram {
           if (cb != null) cb.accept(obj("error", "code", 408, "message", "TIMEOUT"));
         },
         45000);
+  }
+
+  /** Sends setTdlibParameters at most once per login cycle, from whichever component gets there first. */
+  void initialize(android.content.Context context, JSONObject c) {
+    if (parametersSent) return;
+    parametersSent = true;
+    String root = context.getNoBackupFilesDir().getAbsolutePath();
+    send(
+        obj(
+            "setTdlibParameters",
+            "api_id",
+            c.optInt("api_id"),
+            "api_hash",
+            c.optString("api_hash"),
+            "database_encryption_key",
+            c.optString("database_encryption_key"),
+            "database_directory",
+            root + "/td",
+            "files_directory",
+            root + "/media",
+            "use_file_database",
+            true,
+            "use_chat_info_database",
+            true,
+            "use_message_database",
+            true,
+            "system_language_code",
+            Locale.getDefault().getLanguage(),
+            "device_model",
+            "WearTG • " + android.os.Build.MODEL,
+            "system_version",
+            android.os.Build.VERSION.RELEASE,
+            "application_version",
+            Updates.installed(context).versionName),
+        r -> {
+          if (type(r).equals("error")) parametersSent = false;
+        });
   }
 }

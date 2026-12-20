@@ -5,7 +5,7 @@ Run on a disposable emulator or a development watch with an existing test accoun
 1. With no device lock, verify setup is blocked. Enable a PIN, unlock, reopen and check setup. Check that screenshots conceal the app.
 2. Confirm invalid API IDs and malformed hashes stay local. Save valid credentials, force-stop and relaunch. Check that credentials are not requested a second time. Check Android logs for accidental disclosure without uploading logs.
 3. Test QR renewal, phone login, wrong codes, two-step login, network loss and reconnection. Verify the watch session from the phone.
-4. In Saved Messages send text, a reply, a recent sticker, a favorite and an installed-pack sticker. Verify each on the phone. Check that leaving sticker confirmation sends nothing.
+4. In Saved Messages send text, a reply, a recent sticker, a favorite and an installed-pack sticker. Verify each on the phone. Check that each tap sends exactly one sticker, that switching tabs while a pack loads never shows another tab's stickers, and that Enter on a soft and a hardware keyboard sends text and never inserts a newline.
 5. In a disposable chat compare deletion options with TDLib permissions. Cancel once, then delete a test message locally and verify the peer retains it. Delete a different message for everyone and verify both devices. Check a read-only channel.
 6. Try an edit, reaction toggle, poll vote, forwarding confirmation, mark read, pinning and unpinning, and archive browsing. Scroll while updates arrive. Confirm navigating away never sends a draft.
 7. Deny microphone access and verify text still works. Record, play, discard, then record and send. Check the peer can play the audio. Interrupt recording by switching apps.
@@ -25,3 +25,10 @@ Run on a disposable emulator or a development watch with an existing test accoun
 - Open a photo, zoom and pan it, then swipe back from the left edge. Check that the same bubble stays in view. Test a spoiler and verify that no preview appears before tapping.
 - Play a video larger than 4 MiB. Scrub past the first downloaded range, use both ten-second buttons and turn the bezel while paused. Test playback after losing connectivity, returning from sleep and receiving an audio interruption.
 - Open a chat, then **+**, then **Quick replies**. Use hardware Back and the edge gesture on successive screens. Verify the sequence returns through **Message**, the same chat and the chat list.
+
+## 1.0 features
+
+- Open **Menu → Contacts** and start a chat. Switch folder tabs on the chat list and confirm the right chats appear; a folder deleted on the phone must fall back to All.
+- Mute a chat for each duration and confirm it matches the phone. Delete a private test chat and leave a test group; check both disappear from the list and from the phone.
+- Reply by voice to a message and check the peer sees it as a reply. Send a location from the watch outdoors, then view a location and a venue sent from the phone. Deny the permission and confirm nothing is sent.
+- Turn on **Notifications**, lock the watch and send a message from the phone. Check the notification, then reply from it and confirm the message arrives, the notification clears and the chat is marked read. Test **Mark as read** and swiping it away. Turn the setting off and confirm the ongoing notification disappears. Reboot with it on and check it comes back after unlock.

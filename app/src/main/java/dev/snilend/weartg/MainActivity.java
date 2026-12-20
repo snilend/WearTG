@@ -6,6 +6,7 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.location.LocationManager;
 import android.media.MediaPlayer;
 import android.os.*;
 import android.text.*;
@@ -349,17 +350,22 @@ public final class MainActivity extends WatchActivity {
     field.setHintTextColor(MUTED);
     field.setTextSize(15);
     field.setGravity(Gravity.CENTER);
-    field.setInputType(kind);
+    // Enter submits the form: a multi-line input type would make Enter insert a newline instead.
+    field.setInputType(kind & ~InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    field.setHorizontallyScrolling(false);
+    field.setMaxLines(4);
     field.setSaveEnabled(false);
     field.setMinHeight(dp(48));
     field.setFilterTouchesWhenObscured(true);
     field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-    field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+    boolean sending = submit.equals("Send") || submit.equals("Save");
+    field.setImeOptions(
+        (sending ? EditorInfo.IME_ACTION_SEND : EditorInfo.IME_ACTION_DONE)
+            | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
     field.setText(value);
     field.setSelection(value.length());
     add(field);
-    primary(
-        submit,
+    Runnable go =
         () -> {
           String input = field.getText().toString();
           if (input.trim().isEmpty()) {
@@ -369,7 +375,24 @@ public final class MainActivity extends WatchActivity {
           getSystemService(InputMethodManager.class)
               .hideSoftInputFromWindow(field.getWindowToken(), 0);
           done.accept(input);
+        };
+    // Enter on the soft or a hardware keyboard acts as the submit button.
+    field.setOnEditorActionListener(
+        (v, action, event) -> {
+          boolean enter =
+              event != null
+                  && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                  && event.getAction() == KeyEvent.ACTION_DOWN
+                  && !event.isShiftPressed();
+          boolean imeAction =
+              action == EditorInfo.IME_ACTION_SEND
+                  || action == EditorInfo.IME_ACTION_DONE
+                  || action == EditorInfo.IME_ACTION_GO;
+          if (!imeAction && !enter) return false;
+          go.run();
+          return true;
         });
+    primary(submit, go);
   }
 
   private void call(JSONObject q, Consumer<JSONObject> ok) {
@@ -477,35 +500,7 @@ public final class MainActivity extends WatchActivity {
 
   private void parameters(JSONObject c) {
     screen("Connecting…", null);
-    String root = getNoBackupFilesDir().getAbsolutePath();
-    call(
-        obj(
-            "setTdlibParameters",
-            "api_id",
-            c.optInt("api_id"),
-            "api_hash",
-            c.optString("api_hash"),
-            "database_encryption_key",
-            c.optString("database_encryption_key"),
-            "database_directory",
-            root + "/td",
-            "files_directory",
-            root + "/media",
-            "use_file_database",
-            true,
-            "use_chat_info_database",
-            true,
-            "use_message_database",
-            true,
-            "system_language_code",
-            Locale.getDefault().getLanguage(),
-            "device_model",
-            "WearTG • " + Build.MODEL,
-            "system_version",
-            Build.VERSION.RELEASE,
-            "application_version",
-            Updates.installed(this).versionName),
-        r -> {});
+    td.initialize(this, c);
     button("Retry", this::authorize);
     button("Reset", this::reset);
     button("Updates", this::updates);
@@ -621,6 +616,7 @@ public final class MainActivity extends WatchActivity {
         break;
       case "authorizationStateReady":
         ready = true;
+        NotifyService.sync(this);
         home();
         return;
       case "authorizationStateClosed":
@@ -650,6 +646,8 @@ public final class MainActivity extends WatchActivity {
       button("Cancel login", () -> call(obj("logOut"), r -> {}));
   }
 
+  private int folderId;
+
   private void home() {
     chats("", false, 30, null);
   }
@@ -673,13 +671,18 @@ public final class MainActivity extends WatchActivity {
     add(
         design.top(
             heading, parent == null, parent == null ? this::menu : this::onBackPressed, search));
+    if (parent == null && td.folders.length() > 0) add(folderStrip(reload));
     TextView status = note("Loading…");
     JSONObject request =
         query.isEmpty()
             ? obj(
                 "getChats",
                 "chat_list",
-                obj(archive ? "chatListArchive" : "chatListMain"),
+                archive
+                    ? obj("chatListArchive")
+                    : folderId != 0 && forward == null
+                        ? obj("chatListFolder", "chat_folder_id", folderId)
+                        : obj("chatListMain"),
                 "limit",
                 limit)
             : obj("searchChats", "query", query, "limit", limit);
@@ -728,6 +731,83 @@ public final class MainActivity extends WatchActivity {
         () -> {
           if (scroll.getScrollY() == 0) reload.run();
         };
+  }
+
+
+  /** Folder tabs above the chat list: "All chats" plus the user's Telegram folders. */
+  private View folderStrip(Runnable reload) {
+    HorizontalScrollView strip = new HorizontalScrollView(this);
+    strip.setHorizontalScrollBarEnabled(false);
+    LinearLayout tabs = new LinearLayout(this);
+    strip.addView(tabs);
+    boolean known = folderId == 0;
+    tabs.addView(folderChip("All", folderId == 0, () -> { folderId = 0; reload.run(); }));
+    for (int i = 0; i < td.folders.length(); i++) {
+      JSONObject f = td.folders.optJSONObject(i);
+      if (f == null) continue;
+      int id = f.optInt("id");
+      if (id == folderId) known = true;
+      String name = child(child(f, "name"), "text").optString("text");
+      if (name.isEmpty()) name = f.optString("title", "Folder");
+      tabs.addView(folderChip(name, id == folderId, () -> { folderId = id; reload.run(); }));
+    }
+    if (!known) folderId = 0;
+    return strip;
+  }
+
+  private TextView folderChip(String name, boolean on, Runnable action) {
+    TextView chip = new TextView(this);
+    chip.setText(name);
+    chip.setTextSize(13);
+    chip.setSingleLine(true);
+    chip.setMaxWidth(dp(110));
+    chip.setEllipsize(TextUtils.TruncateAt.END);
+    chip.setGravity(Gravity.CENTER);
+    chip.setPadding(dp(12), 0, dp(12), 0);
+    chip.setTextColor(on ? Color.WHITE : MUTED);
+    GradientDrawable shape = new GradientDrawable();
+    shape.setColor(on ? 0xff189af7 : PANEL);
+    shape.setCornerRadius(dp(18));
+    chip.setBackground(shape);
+    chip.setOnClickListener(v -> action.run());
+    chip.setFilterTouchesWhenObscured(true);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
+    lp.rightMargin = dp(6);
+    chip.setLayoutParams(lp);
+    return chip;
+  }
+
+  private void contacts() {
+    screen("Contacts", this::home);
+    TextView status = note("Loading…");
+    call(
+        obj("getContacts"),
+        r -> {
+          JSONArray ids = r.optJSONArray("user_ids");
+          if (ids == null || ids.length() == 0) {
+            status.setText("No contacts yet");
+            return;
+          }
+          status.setVisibility(View.GONE);
+          for (int i = 0; i < ids.length() && i < 200; i++) {
+            long uid = ids.optLong(i);
+            TextView row = button("…", () -> {});
+            td.send(
+                obj("getUser", "user_id", uid),
+                u -> {
+                  if (isDestroyed() || !ready) return;
+                  String name = (u.optString("first_name") + " " + u.optString("last_name")).trim();
+                  if (name.isEmpty()) name = "Unknown";
+                  String shown = name;
+                  row.setText(shown);
+                  row.setOnClickListener(
+                      v ->
+                          call(
+                              obj("createPrivateChat", "user_id", uid, "force", false),
+                              c -> open(c.optLong("id"), shown)));
+                });
+          }
+        });
   }
 
   private void saved() {
@@ -840,6 +920,18 @@ public final class MainActivity extends WatchActivity {
   private void menu() {
     screen("Menu", this::home);
     button("Saved Messages", this::saved);
+    button("Contacts", this::contacts);
+    button(
+        "Notifications: " + (NotifyService.enabled(this) ? "On" : "Off"),
+        () -> {
+          boolean on = !NotifyService.enabled(this);
+          if (on
+              && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                  != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 12);
+          NotifyService.set(this, on);
+          menu();
+        });
     button("Archive", () -> chats("", true, 30, null));
     button("Updates", this::updates);
     button(
@@ -873,6 +965,8 @@ public final class MainActivity extends WatchActivity {
                 "Sign out",
                 () -> call(obj("logOut"), r -> {}),
                 this::menu));
+    if (NotifyService.enabled(this))
+      note("Notifications keep WearTG running in the background and use more battery.");
     note("WearTG " + Updates.installed(this).versionName + " • Unofficial client");
   }
 
@@ -893,6 +987,10 @@ public final class MainActivity extends WatchActivity {
         return "Video message";
       case "messageAnimation":
         return "GIF";
+      case "messageLocation":
+        return "📍 Location";
+      case "messageVenue":
+        return "📍 " + child(c, "venue").optString("title");
       case "messageDocument":
         return child(c, "document").optString("file_name");
       case "messagePoll":
@@ -1000,7 +1098,7 @@ public final class MainActivity extends WatchActivity {
           }
           if (live) {
             LinearLayout composer =
-                design.composer(this::attachments, () -> compose(0, null, ""), this::voice);
+                design.composer(this::attachments, () -> compose(0, null, ""), () -> voice(0));
             composer.setPadding(dp(9), dp(3), dp(9), 0);
             add(composer);
           } else button("Latest", this::latest);
@@ -1113,10 +1211,131 @@ public final class MainActivity extends WatchActivity {
     }
   }
 
+
+  private static JSONObject locationOf(JSONObject content) {
+    switch (type(content)) {
+      case "messageLocation":
+        return child(content, "location");
+      case "messageVenue":
+        return child(child(content, "venue"), "location");
+      default:
+        return null;
+    }
+  }
+
+  private void loadMap(ImageView view, JSONObject where, int width, int height) {
+    ChatUI style = design;
+    td.send(
+        obj(
+            "getMapThumbnailFile",
+            "location",
+            obj(
+                "location",
+                "latitude",
+                where.optDouble("latitude"),
+                "longitude",
+                where.optDouble("longitude"),
+                "horizontal_accuracy",
+                0.0),
+            "zoom",
+            15,
+            "width",
+            width * 2,
+            "height",
+            height * 2,
+            "scale",
+            1,
+            "chat_id",
+            chat),
+        file -> {
+          if (isDestroyed() || !ready || design != style || type(file).equals("error")) return;
+          if (MediaItem.valid(file)) images.load(view, file, dp(width));
+        });
+  }
+
+  private void locationScreen(JSONObject m) {
+    JSONObject content = child(m, "content");
+    JSONObject where = locationOf(content);
+    screen(title, this::latest);
+    if (where == null) return;
+    ImageView map = new ImageView(this);
+    map.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    map.setBackground(design.shape(0xff121b26, 13));
+    map.setClipToOutline(true);
+    list.addView(map, new LinearLayout.LayoutParams(-1, dp(140)));
+    loadMap(map, where, 180, 140);
+    if (type(content).equals("messageVenue")) {
+      JSONObject venue = child(content, "venue");
+      label(venue.optString("title"), 16, Color.WHITE);
+      if (!venue.optString("address").isEmpty()) note(venue.optString("address"));
+    } else label("📍 Location", 16, Color.WHITE);
+    note(String.format(Locale.ROOT, "%.5f, %.5f", where.optDouble("latitude"), where.optDouble("longitude")));
+    button("Message actions", () -> actions(m));
+  }
+
+  private void sendLocation() {
+    if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[] {android.Manifest.permission.ACCESS_FINE_LOCATION}, 11);
+      toast("Allow location, then tap Location again");
+      return;
+    }
+    LocationManager lm = getSystemService(LocationManager.class);
+    String provider = null;
+    for (String p : new String[] {"fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER})
+      if (lm.getProviders(true).contains(p)) {
+        provider = p;
+        break;
+      }
+    if (provider == null) {
+      toast("Turn on location in watch settings");
+      return;
+    }
+    screen("Location", this::latest);
+    TextView status = note("Finding you…");
+    int token = page;
+    lm.getCurrentLocation(
+        provider,
+        null,
+        getMainExecutor(),
+        fix -> {
+          if (token != page || isDestroyed()) return;
+          if (fix == null) {
+            status.setText("No location fix. Try outdoors or turn on location.");
+            return;
+          }
+          status.setText(String.format(Locale.ROOT, "%.5f, %.5f", fix.getLatitude(), fix.getLongitude()));
+          primary(
+              "Send location",
+              () ->
+                  send(
+                      0,
+                      obj(
+                          "inputMessageLocation",
+                          "location",
+                          obj(
+                              "location",
+                              "latitude",
+                              fix.getLatitude(),
+                              "longitude",
+                              fix.getLongitude(),
+                              "horizontal_accuracy",
+                              (double) fix.getAccuracy()),
+                          "live_period",
+                          0,
+                          "heading",
+                          0,
+                          "proximity_alert_radius",
+                          0)));
+          button("Cancel", this::onBackPressed);
+        });
+  }
+
   private void attachments() {
     screen("Message", this::latest);
     primary("Stickers", () -> stickers(0));
-    button("Voice note", this::voice);
+    button("Voice note", () -> voice(0));
+    button("Location", this::sendLocation);
     button("Quick replies", this::quickReplies);
     button("Chat options", this::options);
   }
@@ -1176,6 +1395,19 @@ public final class MainActivity extends WatchActivity {
         body = "";
       }
     }
+    JSONObject where = locationOf(content);
+    if (where != null) {
+      ImageView map = new ImageView(this);
+      map.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      map.setBackground(design.shape(0xff121b26, 13));
+      map.setClipToOutline(true);
+      map.setContentDescription("Map preview");
+      bubble.addView(map, dp(out ? 132 : 122), dp(84));
+      loadMap(map, where, 132, 84);
+      map.setOnClickListener(v -> locationScreen(m));
+      map.setOnLongClickListener(v -> bubble.performLongClick());
+      body = type(content).equals("messageVenue") ? child(content, "venue").optString("title") : "";
+    }
     if (!body.isEmpty()) {
       TextView text = design.text(body, 15, Color.WHITE, false);
       text.setSingleLine(false);
@@ -1193,6 +1425,7 @@ public final class MainActivity extends WatchActivity {
     bubble.setOnClickListener(
         v -> {
           if (media != null) showMedia(media);
+          else if (locationOf(content) != null) locationScreen(m);
           else actions(m);
         });
     bubble.setOnLongClickListener(
@@ -1210,7 +1443,7 @@ public final class MainActivity extends WatchActivity {
     button(
         "Search messages",
         () -> form("Search", "Words", "", 1, "Find", q -> history(0, q), this::options));
-    button("Voice note", this::voice);
+    button("Voice note", () -> voice(0));
     button(
         "Pinned message", () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
     button("Quick replies", this::quickReplies);
@@ -1240,24 +1473,7 @@ public final class MainActivity extends WatchActivity {
         c -> {
           JSONObject settings = child(c, "notification_settings");
           boolean muted = settings.optInt("mute_for") > 0;
-          button(
-              muted ? "Unmute" : "Mute for 1 hour",
-              () -> {
-                try {
-                  settings.put("use_default_mute_for", false).put("mute_for", muted ? 0 : 3600);
-                  settings.remove("@extra");
-                  call(
-                      obj(
-                          "setChatNotificationSettings",
-                          "chat_id",
-                          chat,
-                          "notification_settings",
-                          settings),
-                      r -> latest());
-                } catch (JSONException ignored) {
-                  toast("Unable to change mute");
-                }
-              });
+          button(muted ? "Unmute" : "Mute…", () -> muteChoice(settings, muted));
           JSONArray positions = c.optJSONArray("positions");
           for (int i = 0; positions != null && i < positions.length(); i++) {
             JSONObject pos = positions.optJSONObject(i);
@@ -1278,6 +1494,67 @@ public final class MainActivity extends WatchActivity {
                             !pinned),
                         r -> latest()));
             break;
+          }
+          String kind = type(child(c, "type"));
+          boolean group = kind.equals("chatTypeBasicGroup") || kind.equals("chatTypeSupergroup");
+          String verb = group ? "Leave chat" : "Delete chat";
+          tile(
+              verb,
+              RED,
+              0xff361e27,
+              () ->
+                  confirm(
+                      (group ? "Leave " : "Delete chat with ") + title + "?",
+                      verb,
+                      () ->
+                          call(
+                              group
+                                  ? obj("leaveChat", "chat_id", chat)
+                                  : obj(
+                                      "deleteChatHistory",
+                                      "chat_id",
+                                      chat,
+                                      "remove_from_chat_list",
+                                      true,
+                                      "revoke",
+                                      false),
+                              r -> {
+                                chat = 0;
+                                home();
+                              }),
+                      this::options));
+        });
+  }
+
+  private void muteChoice(JSONObject settings, boolean muted) {
+    screen("Mute " + title, this::options);
+    if (muted) {
+      muteFor(settings, 0, "Unmute");
+      return;
+    }
+    muteFor(settings, 3600, "1 hour");
+    muteFor(settings, 8 * 3600, "8 hours");
+    muteFor(settings, 2 * 86400, "2 days");
+    muteFor(settings, 366 * 86400, "Forever");
+  }
+
+  private void muteFor(JSONObject settings, int seconds, String label) {
+    button(
+        label,
+        () -> {
+          try {
+            settings.put("use_default_mute_for", false).put("mute_for", seconds);
+            settings.remove("@extra");
+            call(
+                obj(
+                    "setChatNotificationSettings",
+                    "chat_id",
+                    chat,
+                    "notification_settings",
+                    settings),
+                r -> latest());
+          } catch (JSONException ignored) {
+            toast("Unable to change mute");
           }
         });
   }
@@ -1349,7 +1626,10 @@ public final class MainActivity extends WatchActivity {
     call(
         obj("getMessageProperties", "chat_id", chat, "message_id", id),
         p -> {
-          if (p.optBoolean("can_be_replied")) button("Reply", () -> compose(id, null, ""));
+          if (p.optBoolean("can_be_replied")) {
+            button("Reply", () -> compose(id, null, ""));
+            button("Voice reply", () -> voice(id));
+          }
           if (p.optBoolean("can_be_edited") && type(content).equals("messageText"))
             button("Edit", () -> compose(0, m, describe(m)));
           if (p.optBoolean("can_be_forwarded"))
@@ -1417,69 +1697,154 @@ public final class MainActivity extends WatchActivity {
                 this::latest));
   }
 
+  private static final int STICKER_COLUMNS = 3, STICKER_PAGE = 18;
+
+  /** Sticker picker: a tab strip (recent, favorites, packs) above a tap-to-send grid. */
   private void stickers(long reply) {
     screen("Stickers", this::latest);
-    button("Recent", () -> pack(reply, "Recent", obj("getRecentStickers", "is_attached", false)));
-    button("Favorites", () -> pack(reply, "Favorites", obj("getFavoriteStickers")));
-    note("Installed packs");
+    HorizontalScrollView strip = new HorizontalScrollView(this);
+    strip.setHorizontalScrollBarEnabled(false);
+    LinearLayout tabs = new LinearLayout(this);
+    tabs.setOrientation(LinearLayout.HORIZONTAL);
+    strip.addView(tabs);
+    add(strip);
+    LinearLayout grid = new LinearLayout(this);
+    grid.setOrientation(LinearLayout.VERTICAL);
+    add(grid);
+    int[] generation = {0};
+    List<TextView> chips = new ArrayList<>();
+    stickerTab(
+        reply, tabs, grid, chips, generation, "Recent",
+        obj("getRecentStickers", "is_attached", false), true);
+    stickerTab(
+        reply, tabs, grid, chips, generation, "Favorites", obj("getFavoriteStickers"), false);
     call(
         obj("getInstalledStickerSets", "sticker_type", obj("stickerTypeRegular")),
         r -> {
           JSONArray packs = r.optJSONArray("sets");
           for (int i = 0; packs != null && i < packs.length(); i++) {
             JSONObject pack = packs.optJSONObject(i);
-            String name = pack.optString("title");
-            button(
-                name,
-                () -> pack(reply, name, obj("getStickerSet", "set_id", pack.optString("id"))));
+            stickerTab(
+                reply, tabs, grid, chips, generation, pack.optString("title"),
+                obj("getStickerSet", "set_id", pack.optString("id")), false);
           }
         });
   }
 
-  private void pack(long reply, String name, JSONObject request) {
-    screen(name, () -> stickers(reply));
-    TextView status = note("Loading…");
-    call(
-        request,
-        r -> {
-          JSONArray stickers = r.optJSONArray("stickers");
-          if (stickers == null || stickers.length() == 0) {
-            status.setText("No stickers here yet");
-            return;
+  private void stickerTab(
+      long reply,
+      LinearLayout tabs,
+      LinearLayout grid,
+      List<TextView> chips,
+      int[] generation,
+      String name,
+      JSONObject request,
+      boolean first) {
+    TextView chip = new TextView(this);
+    chip.setText(name);
+    chip.setTextSize(13);
+    chip.setSingleLine(true);
+    chip.setMaxWidth(dp(120));
+    chip.setEllipsize(TextUtils.TruncateAt.END);
+    chip.setGravity(Gravity.CENTER);
+    chip.setPadding(dp(12), 0, dp(12), 0);
+    chip.setFilterTouchesWhenObscured(true);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
+    lp.rightMargin = dp(6);
+    tabs.addView(chip, lp);
+    chips.add(chip);
+    Runnable select =
+        () -> {
+          int mine = ++generation[0];
+          for (TextView other : chips) {
+            boolean on = other == chip;
+            other.setTextColor(on ? Color.WHITE : MUTED);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(on ? 0xff189af7 : PANEL);
+            shape.setCornerRadius(dp(18));
+            other.setBackground(shape);
           }
-          status.setVisibility(View.GONE);
-          stickerPage(reply, stickers, 0);
-        });
-  }
-
-  private void stickerPage(long reply, JSONArray stickers, int start) {
-    int end = Math.min(start + 10, stickers.length());
-    for (int i = start; i < end; i++) {
-      JSONObject s = stickers.optJSONObject(i);
-      Runnable choose =
-          () -> {
-            screen("Send to " + title, () -> stickers(reply));
-            stickerImage(s, () -> {});
-            primary("Send " + s.optString("emoji"), () -> send(reply, Requests.sticker(s)));
-            button("Cancel", this::onBackPressed);
-          };
-      stickerImage(s, choose);
-      button(s.optString("emoji") + "  Select", choose);
+          grid.removeAllViews();
+          TextView status = new TextView(this);
+          status.setText("Loading…");
+          status.setTextColor(MUTED);
+          status.setGravity(Gravity.CENTER);
+          status.setPadding(0, dp(16), 0, dp(16));
+          grid.addView(status);
+          call(
+              request,
+              r -> {
+                if (mine != generation[0]) return;
+                JSONArray stickers = r.optJSONArray("stickers");
+                grid.removeAllViews();
+                if (stickers == null || stickers.length() == 0) {
+                  status.setText("No stickers here yet");
+                  grid.addView(status);
+                  return;
+                }
+                stickerGrid(reply, grid, stickers, 0);
+              });
+        };
+    chip.setOnClickListener(v -> select.run());
+    if (first) select.run();
+    else {
+      boolean none = generation[0] == 0;
+      if (none) select.run();
+      else {
+        chip.setTextColor(MUTED);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(PANEL);
+        shape.setCornerRadius(dp(18));
+        chip.setBackground(shape);
+      }
     }
-    if (end < stickers.length())
-      button(
-          "Next stickers",
-          () -> {
-            screen("Stickers", () -> stickers(reply));
-            stickerPage(reply, stickers, end);
-          });
   }
 
-  private void stickerImage(JSONObject sticker, Runnable choose) {
-    JSONObject file = child(child(sticker, "thumbnail"), "file");
-    if (type(child(sticker, "format")).equals("stickerFormatWebp"))
-      file = child(sticker, "sticker");
-    if (file.has("id")) image(file, 78, choose);
+  private void stickerGrid(long reply, LinearLayout grid, JSONArray stickers, int start) {
+    int end = Math.min(start + STICKER_PAGE, stickers.length());
+    int cell =
+        (getResources().getDisplayMetrics().widthPixels
+                - dp(getResources().getConfiguration().isScreenRound() ? 26 : 16))
+            / STICKER_COLUMNS;
+    LinearLayout row = null;
+    for (int i = start; i < end; i++) {
+      if ((i - start) % STICKER_COLUMNS == 0) {
+        row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        grid.addView(row);
+      }
+      JSONObject s = stickers.optJSONObject(i);
+      FrameLayout holder = new FrameLayout(this);
+      holder.setContentDescription(s.optString("emoji") + " sticker");
+      holder.setFilterTouchesWhenObscured(true);
+      holder.setOnClickListener(v -> send(reply, Requests.sticker(s)));
+      row.addView(holder, new LinearLayout.LayoutParams(cell, cell));
+      JSONObject file = child(child(s, "thumbnail"), "file");
+      if (type(child(s, "format")).equals("stickerFormatWebp")) file = child(s, "sticker");
+      if (file.has("id")) {
+        ImageView view = new ImageView(this);
+        view.setPadding(dp(3), dp(3), dp(3), dp(3));
+        view.setClickable(false);
+        holder.addView(view, new FrameLayout.LayoutParams(cell, cell));
+        images.load(view, file, cell);
+      } else {
+        TextView emoji = new TextView(this);
+        emoji.setText(s.optString("emoji"));
+        emoji.setTextSize(28);
+        emoji.setGravity(Gravity.CENTER);
+        holder.addView(emoji, new FrameLayout.LayoutParams(cell, cell));
+      }
+    }
+    if (end < stickers.length()) {
+      TextView more = button("More stickers", () -> {});
+      grid.addView(more);
+      more.setOnClickListener(
+          v -> {
+            grid.removeView(more);
+            stickerGrid(reply, grid, stickers, end);
+          });
+    }
   }
 
   private void image(JSONObject file, int size, Runnable choose) {
@@ -1500,8 +1865,8 @@ public final class MainActivity extends WatchActivity {
   private java.io.File reviewDraft;
   private final VoiceRecorder recorder = new VoiceRecorder();
 
-  private void voice() {
-    screen("Voice note", this::latest);
+  private void voice(long reply) {
+    screen(reply != 0 ? "Voice reply" : "Voice note", this::latest);
     note("Up to 60 seconds. Review before sending.");
     primary(
         "Record",
@@ -1527,16 +1892,16 @@ public final class MainActivity extends WatchActivity {
                 public void run() {
                   if (token != page || !recorder.recording()) return;
                   time.setText(recorder.elapsed() + " s");
-                  if (recorder.elapsed() >= 60) reviewVoice();
+                  if (recorder.elapsed() >= 60) reviewVoice(reply);
                   else ui.postDelayed(this, 250);
                 }
               });
-          primary("Stop", this::reviewVoice);
+          primary("Stop", () -> reviewVoice(reply));
           button("Discard", this::onBackPressed);
         });
   }
 
-  private void reviewVoice() {
+  private void reviewVoice(long reply) {
     int duration;
     try {
       duration = recorder.stop();
@@ -1557,7 +1922,7 @@ public final class MainActivity extends WatchActivity {
         () -> {
           stopAudio();
           reviewDraft = null;
-          send(0, Requests.voice(file.getAbsolutePath(), duration));
+          send(reply, Requests.voice(file.getAbsolutePath(), duration));
         });
     button(
         "Discard",
