@@ -320,16 +320,41 @@ public final class MainActivity extends WatchActivity {
     return label(s, 13, MUTED);
   }
 
-  private TextView tile(String s, int color, int bg, Runnable action) {
-    TextView t = label(s, 15, color);
-    t.setMinHeight(dp(48));
-    t.setPadding(dp(12), dp(9), dp(12), dp(9));
+  private static final class Tile {
+    final int bg;
+    boolean topBig = true;
+    Tile(int bg) {
+      this.bg = bg;
+    }
+  }
+
+  /** Connected rows: the outer corners are big, the corners that touch a neighbour are small. */
+  private void shapeTile(TextView t, boolean topBig, boolean bottomBig) {
+    float big = dp(24), small = dp(6);
+    float top = topBig ? big : small, bottom = bottomBig ? big : small;
     GradientDrawable shape = new GradientDrawable();
-    shape.setColor(bg);
-    shape.setCornerRadius(dp(21));
+    shape.setColor(((Tile) t.getTag()).bg);
+    shape.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
     t.setBackground(
         new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x447adaff), shape, null));
+  }
+
+  private TextView tile(String s, int color, int bg, Runnable action) {
+    TextView t = label(s, 15, color);
+    t.setGravity(Gravity.CENTER_VERTICAL);
+    t.setMinHeight(dp(48));
+    t.setPadding(dp(16), dp(9), dp(16), dp(9));
+    t.setTag(new Tile(bg == PANEL ? 0xff202023 : bg));
+    int at = list.indexOfChild(t);
+    View before = at > 0 ? list.getChildAt(at - 1) : null;
+    boolean joined = before != null && before.getTag() instanceof Tile;
+    if (joined) {
+      shapeTile((TextView) before, ((Tile) before.getTag()).topBig, false);
+      ((LinearLayout.LayoutParams) before.getLayoutParams()).bottomMargin = dp(2);
+    }
+    ((Tile) t.getTag()).topBig = !joined;
+    shapeTile(t, !joined, true);
     t.setOnClickListener(v -> action.run());
     t.setFilterTouchesWhenObscured(true);
     return t;
