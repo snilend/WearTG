@@ -380,22 +380,26 @@ public final class MainActivity extends WatchActivity {
     w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     d.setContentView(card, new ViewGroup.LayoutParams(-1, -1));
     w.setLayout(-1, -1);
-    d.setOnDismissListener(
-        x -> {
-          if (popup != x) return;
-          popup = null;
-          scroll = mainScroll;
-          list = mainList;
-          back = mainBack;
-          refresh = mainRefresh;
-        });
+    d.setOnDismissListener(this::leavePopup);
     popup = d;
     d.show();
   }
 
+  /** Puts the page behind the popup back in charge. Idempotent: Dialog dismissal is posted. */
+  private void leavePopup(android.content.DialogInterface x) {
+    if (popup != x) return;
+    popup = null;
+    scroll = mainScroll;
+    list = mainList;
+    back = mainBack;
+    refresh = mainRefresh;
+  }
+
   private void dismissPopup() {
     android.app.Dialog d = popup;
-    if (d != null) d.dismiss();
+    if (d == null) return;
+    leavePopup(d);
+    d.dismiss();
   }
 
   private static View contentOf(View scroll) {
@@ -1702,7 +1706,7 @@ public final class MainActivity extends WatchActivity {
       text.setMaxWidth(dp(out ? 186 : 172));
       text.setMinWidth(dp(24));
       text.setPadding(0, dp(2), 0, dp(2));
-      inline = media == null && body.length() <= 22 && body.indexOf('\n') < 0;
+      inline = media == null && body.length() <= 15 && body.indexOf('\n') < 0;
       if (inline) {
         inlineRow = design.line(false);
         inlineRow.setGravity(Gravity.BOTTOM);
