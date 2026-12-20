@@ -25,16 +25,14 @@ public final class UpdateActivity extends WatchActivity
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
     p = Updates.prefs(this);
     scroll = new WatchScroll(this);
+    scroll.setFlat(true);
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
-    list.setPadding(dp(14), dp(40), dp(14), dp(44));
+    list.setPadding(dp(14), dp(30), dp(14), dp(44));
     scroll.addView(list);
     FrameLayout root = new FrameLayout(this);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-    root.addView(
-        new ArcClock(this),
-        new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     setContentView(root);
   }
 

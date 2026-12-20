@@ -61,7 +61,7 @@ final class Tiles {
       Context c, LinearLayout list, String s, int color, int bg, Runnable action) {
     TextView t = label(c, list, s, compact ? 14 : 15, color);
     t.setGravity(Gravity.CENTER_VERTICAL);
-    t.setMinHeight(Ui.px(c, compact ? 38 : 48));
+    t.setMinHeight(Ui.px(c, compact ? 38 : 52));
     int vert = compact ? 5 : 9;
     t.setPadding(Ui.px(c, compact ? 14 : 16), Ui.px(c, vert), Ui.px(c, compact ? 14 : 16), Ui.px(c, vert));
     t.setTag(new Look(bg == 0xff202024 ? PANEL : bg));
@@ -92,6 +92,9 @@ final class Tiles {
     }
     TextView t = tile(c, list, "", Color.WHITE, PANEL, action);
     t.setText(text);
+    t.setMinHeight(Ui.px(c, compact ? 38 : 52));
+    t.setMaxLines(2);
+    t.setEllipsize(android.text.TextUtils.TruncateAt.END);
     return t;
   }
 

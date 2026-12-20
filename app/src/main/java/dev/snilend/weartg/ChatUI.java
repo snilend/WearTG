@@ -221,12 +221,31 @@ final class ChatUI {
   LinearLayout bubble(boolean out) {
     LinearLayout b = line(true);
     b.setGravity(Gravity.START);
-    b.setPadding(d(11), d(7), d(11), d(6));
-    GradientDrawable bg = shape(out ? 0xff086aca : 0xff222226, 20);
-    float r = d(20), s = d(6);
+    b.setPadding(d(9), d(5), d(9), d(4));
+    GradientDrawable bg = shape(out ? 0xff086aca : 0xff222226, 16);
+    float r = d(15), s = d(5);
     bg.setCornerRadii(new float[] {r, r, r, r, out ? s : r, out ? s : r, out ? r : s, out ? r : s});
     b.setBackground(bg);
     return b;
+  }
+
+  /** Bubble that hugs its media: radius = media radius + padding, so the corners are concentric. */
+  void mediaBubble(LinearLayout b, boolean out) {
+    int pad = 3;
+    b.setPadding(d(pad), d(pad), d(pad), d(pad));
+    float r = d(12), s = d(4);
+    GradientDrawable bg = shape(out ? 0xff086aca : 0xff222226, 12);
+    bg.setCornerRadii(new float[] {r, r, r, r, out ? s : r, out ? s : r, out ? r : s, out ? r : s});
+    b.setBackground(bg);
+  }
+
+  /** Rounded mask for media inside a media bubble: each corner is the bubble's minus the padding. */
+  GradientDrawable mediaMask(int color, boolean out) {
+    float r = d(9), s = d(1);
+    GradientDrawable g = new GradientDrawable();
+    g.setColor(color);
+    g.setCornerRadii(new float[] {r, r, r, r, out ? s : r, out ? s : r, out ? r : s, out ? r : s});
+    return g;
   }
 
   /** Bars of a voice note: a stable pseudo-waveform seeded by the file. */
@@ -280,7 +299,7 @@ final class ChatUI {
     b.addView(row, -2, -2);
   }
 
-  void preview(LinearLayout b, MediaItem media, Runnable open) {
+  void preview(LinearLayout b, MediaItem media, boolean out, Runnable open) {
     if (media.kind == MediaItem.Kind.AUDIO && !media.spoiler) {
       voice(b, media, open);
       return;
@@ -288,11 +307,11 @@ final class ChatUI {
     boolean audio = media.kind == MediaItem.Kind.AUDIO, photo = media.kind == MediaItem.Kind.PHOTO;
     boolean round = media.kind == MediaItem.Kind.ROUND;
     FrameLayout frame = new FrameLayout(c);
-    frame.setBackground(shape(0xff121b26, round ? 80 : 16));
+    frame.setBackground(round ? shape(0xff121b26, 80) : mediaMask(0xff121b26, out));
     frame.setClipToOutline(true);
     b.addView(
         frame,
-        new LinearLayout.LayoutParams(round ? d(102) : -1, d(audio ? 45 : round ? 102 : 88)));
+        new LinearLayout.LayoutParams(round ? d(92) : -1, d(audio ? 45 : round ? 92 : 78)));
     ImageView im = new ImageView(c);
     im.setScaleType(ImageView.ScaleType.CENTER_CROP);
     frame.addView(im, -1, -1);
