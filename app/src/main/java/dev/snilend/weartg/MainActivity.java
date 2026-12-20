@@ -1539,13 +1539,13 @@ public final class MainActivity extends WatchActivity {
     screen(null, this::latest);
     list.setPadding(dp(14), dp(12), dp(14), dp(34));
     FrameLayout face = new FrameLayout(this);
-    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(56), dp(56));
+    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(50), dp(50));
     fl.gravity = Gravity.CENTER_HORIZONTAL;
     fl.bottomMargin = dp(2);
     list.addView(face, fl);
-    face.addView(design.avatar(title, chat, null, 56), dp(56), dp(56));
-    TextView name = label(title, 15, Color.WHITE);
-    name.setTypeface(Typeface.DEFAULT_BOLD);
+    face.addView(design.avatar(title, chat, null, 50), dp(50), dp(50));
+    TextView name = label(title, 20, Color.WHITE);
+    name.setTypeface(Typeface.DEFAULT);
     name.setMaxLines(2);
     TextView sub = note("");
     sub.setVisibility(View.GONE);
@@ -1558,7 +1558,7 @@ public final class MainActivity extends WatchActivity {
         c -> {
           if (design != style) return;
           face.removeAllViews();
-          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 56), dp(56), dp(56));
+          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 50), dp(50), dp(50));
           JSONObject kind = child(c, "type");
           boolean direct = type(kind).matches("chatType(Private|Secret)");
           boolean group = type(kind).matches("chatType(BasicGroup|Supergroup)");
@@ -1609,9 +1609,9 @@ public final class MainActivity extends WatchActivity {
               actionCell(
                   R.drawable.bell,
                   muted ? "Unmute" : "Mute",
-                  muted ? 0xff189af7 : 0xff2a2a2e,
+                  muted ? 0xff189af7 : 0xff202023,
                   () -> muteChoice(settings, muted)));
-          row1.addView(actionCell(R.drawable.pin, "Pinned", 0xff2a2a2e, this::pinned));
+          row1.addView(actionCell(R.drawable.pin, "Pinned", 0xff202023, this::pinned));
           String verb = group ? "Leave" : "Delete";
           row1.addView(
               actionCell(
@@ -1646,11 +1646,11 @@ public final class MainActivity extends WatchActivity {
 
   private TextView section(String name) {
     TextView t = new TextView(this);
-    t.setText(name.toUpperCase());
-    t.setTextSize(10);
-    t.setTextColor(MUTED);
-    t.setLetterSpacing(.08f);
-    t.setPadding(dp(14), dp(16), 0, dp(4));
+    t.setText(name);
+    t.setTextSize(14);
+    t.setTypeface(Typeface.DEFAULT_BOLD);
+    t.setTextColor(0xffd6d6da);
+    t.setPadding(dp(14), dp(16), 0, dp(6));
     return t;
   }
 
@@ -1669,31 +1669,40 @@ public final class MainActivity extends WatchActivity {
     return t;
   }
 
-  /** Label/value row inserted before the anchor, under an "Info" section label. */
+  /** Label/value rows form one connected card: big outer corners, small inner ones. */
   private void info(View anchor, String label, String value) {
     int at = list.indexOfChild(anchor);
     if (at < 0) return;
     if (anchor.getTag() == null) {
-      anchor.setTag("info");
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-      list.addView(section("Info"), at++, lp);
+      anchor.setTag(new ArrayList<View>());
+      list.addView(section("Info"), at++, new LinearLayout.LayoutParams(-1, -2));
     }
+    @SuppressWarnings("unchecked")
+    List<View> group = (List<View>) anchor.getTag();
     LinearLayout row = design.line(true);
-    row.setPadding(dp(16), dp(7), dp(16), dp(7));
-    row.setBackground(design.shape(0xff1c1c1f, 24));
+    row.setPadding(dp(16), dp(8), dp(16), dp(8));
     TextView l = new TextView(this);
     l.setText(label);
-    l.setTextSize(10);
-    l.setTextColor(MUTED);
+    l.setTextSize(12);
+    l.setTextColor(0xff9d9da3);
     TextView v = new TextView(this);
     v.setText(value);
-    v.setTextSize(14);
+    v.setTextSize(16);
     v.setTextColor(Color.WHITE);
     row.addView(l);
     row.addView(v);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-    lp.bottomMargin = dp(4);
+    lp.bottomMargin = dp(2);
     list.addView(row, at, lp);
+    group.add(row);
+    for (int i = 0; i < group.size(); i++) {
+      float big = dp(24), small = dp(6);
+      float top = i == 0 ? big : small, bottom = i == group.size() - 1 ? big : small;
+      GradientDrawable g = new GradientDrawable();
+      g.setColor(0xff202023);
+      g.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
+      group.get(i).setBackground(g);
+    }
   }
 
   private void markRead(JSONObject c) {
