@@ -1638,8 +1638,9 @@ public final class MainActivity extends WatchActivity {
     name.setMaxLines(2);
     TextView sub = note("");
     sub.setVisibility(View.GONE);
-    LinearLayout body = design.line(true), details = design.line(true);
-    add(body);
+    name.setPadding(0, 0, 0, 0);
+    sub.setPadding(0, 0, 0, dp(2));
+    View details = new View(this);
     ChatUI style = design;
     call(
         obj("getChat", "chat_id", chat),
@@ -1663,15 +1664,15 @@ public final class MainActivity extends WatchActivity {
                     sub.setVisibility(View.VISIBLE);
                   }
                   JSONArray names = child(u, "usernames").optJSONArray("active_usernames");
-                  if (names != null && names.length() > 0) info(details, "@" + names.optString(0));
+                  if (names != null && names.length() > 0) info(details, "username", "@" + names.optString(0));
                   if (!u.optString("phone_number").isEmpty())
-                    info(details, "+" + u.optString("phone_number"));
+                    info(details, "mobile", "+" + u.optString("phone_number"));
                 });
             td.send(
                 obj("getUserFullInfo", "user_id", uid),
                 f -> {
                   String bio = child(child(f, "bio"), "text").optString("text");
-                  if (design == style && !bio.isEmpty()) info(details, bio);
+                  if (design == style && !bio.isEmpty()) info(details, "bio", bio);
                 });
           } else {
             sub.setText(kind.optBoolean("is_channel") ? "Channel" : group ? "Group" : "Chat");
@@ -1691,8 +1692,8 @@ public final class MainActivity extends WatchActivity {
           }
           JSONObject list0 = where;
           boolean pin0 = pinned;
-          LinearLayout row1 = design.line(false), row2 = design.line(false);
-          row1.setPadding(0, dp(8), 0, dp(6));
+          LinearLayout row1 = design.line(false);
+          row1.setPadding(0, dp(6), 0, dp(4));
           row1.addView(
               actionCell(
                   R.drawable.search,
@@ -1722,55 +1723,91 @@ public final class MainActivity extends WatchActivity {
                                 "is_pinned",
                                 !pin0),
                             r -> latest())));
-          row2.addView(actionCell(R.drawable.check, "Read", 0xff2a2a2e, () -> markRead(c)));
-          row2.addView(actionCell(R.drawable.mic, "Voice", 0xff2a2a2e, () -> voice(0)));
-          String verb = group ? "Leave" : "Delete";
-          row2.addView(
-              actionCell(
-                  R.drawable.trash,
-                  verb,
-                  0xff4a2430,
-                  () ->
-                      confirm(
-                          (group ? "Leave " : "Delete chat with ") + title + "?",
-                          verb + " chat",
-                          () ->
-                              call(
-                                  group
-                                      ? obj("leaveChat", "chat_id", chat)
-                                      : obj(
-                                          "deleteChatHistory",
-                                          "chat_id",
-                                          chat,
-                                          "remove_from_chat_list",
-                                          true,
-                                          "revoke",
-                                          false),
-                                  r -> {
-                                    chat = 0;
-                                    home();
-                                  }),
-                          this::options)));
-          body.addView(row1, -1, -2);
-          body.addView(row2, -1, -2);
-          body.addView(details, -1, -2);
-          TextView more = button("Pinned message", () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
-          list.removeView(more);
-          body.addView(more, new LinearLayout.LayoutParams(-1, -2));
-          TextView quick = button("Quick replies", this::quickReplies);
-          list.removeView(quick);
-          body.addView(quick, new LinearLayout.LayoutParams(-1, -2));
+          add(row1);
+          add(details);
+          add(section("Chat"));
+          chip("Pinned message", Color.WHITE, () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
+          chip("Quick replies", Color.WHITE, this::quickReplies);
+          chip("Mark as read", Color.WHITE, () -> markRead(c));
+          chip("Voice reply", Color.WHITE, () -> voice(0));
+          String verb = group ? "Leave group" : "Delete chat";
+          chip(
+              verb,
+              0xffff6b6b,
+              () ->
+                  confirm(
+                      (group ? "Leave " : "Delete chat with ") + title + "?",
+                      verb,
+                      () ->
+                          call(
+                              group
+                                  ? obj("leaveChat", "chat_id", chat)
+                                  : obj(
+                                      "deleteChatHistory",
+                                      "chat_id",
+                                      chat,
+                                      "remove_from_chat_list",
+                                      true,
+                                      "revoke",
+                                      false),
+                              r -> {
+                                chat = 0;
+                                home();
+                              }),
+                      this::options));
         });
   }
 
-  private void info(LinearLayout into, String line) {
+  private TextView section(String name) {
     TextView t = new TextView(this);
-    t.setText(line);
-    t.setTextSize(13);
-    t.setTextColor(Color.WHITE);
-    t.setGravity(Gravity.CENTER);
-    t.setPadding(dp(8), dp(3), dp(8), dp(3));
-    into.addView(t, new LinearLayout.LayoutParams(-1, -2));
+    t.setText(name.toUpperCase());
+    t.setTextSize(10);
+    t.setTextColor(MUTED);
+    t.setLetterSpacing(.08f);
+    t.setPadding(dp(14), dp(8), 0, dp(2));
+    return t;
+  }
+
+  /** One rounded row of its own, so round screens can curve it near the bezel. */
+  private TextView chip(String text, int color, Runnable action) {
+    TextView t = new TextView(this);
+    t.setText(text);
+    t.setTextSize(14);
+    t.setTextColor(color);
+    t.setGravity(Gravity.CENTER_VERTICAL);
+    t.setMinHeight(dp(44));
+    t.setPadding(dp(16), 0, dp(16), 0);
+    t.setBackground(design.shape(color == Color.WHITE ? 0xff1c1c1f : 0xff2b1c20, 24));
+    t.setOnClickListener(v -> action.run());
+    add(t);
+    return t;
+  }
+
+  /** Label/value row inserted before the anchor, under an "Info" section label. */
+  private void info(View anchor, String label, String value) {
+    int at = list.indexOfChild(anchor);
+    if (at < 0) return;
+    if (anchor.getTag() == null) {
+      anchor.setTag("info");
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+      list.addView(section("Info"), at++, lp);
+    }
+    LinearLayout row = design.line(true);
+    row.setPadding(dp(16), dp(7), dp(16), dp(7));
+    row.setBackground(design.shape(0xff1c1c1f, 24));
+    TextView l = new TextView(this);
+    l.setText(label);
+    l.setTextSize(10);
+    l.setTextColor(MUTED);
+    TextView v = new TextView(this);
+    v.setText(value);
+    v.setTextSize(14);
+    v.setTextColor(Color.WHITE);
+    row.addView(l);
+    row.addView(v);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.bottomMargin = dp(4);
+    list.addView(row, at, lp);
   }
 
   private void markRead(JSONObject c) {

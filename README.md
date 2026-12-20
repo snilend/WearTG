@@ -12,7 +12,7 @@ WearTG is an unofficial, standalone Telegram client for Wear OS 3 and newer (And
 - Pick stickers from a grid with Recent, Favorites and installed-pack tabs. Tap a sticker to send it immediately. Animated stickers use a static thumbnail when available.
 - Tap photos to open them. Double-tap, pinch or use rotary input to zoom. Tap a video or voice message to play it. Drag the timeline, skip ten seconds in either direction or use rotary input for five-second steps.
 - Choose **+ → Voice note** to record up to 60 seconds. Grant microphone permission if prompted, tap Record, stop and review, then send or discard. Leaving the recording screen stops and discards the recording.
-- The profile shows the avatar, name and status with round action buttons (search, mute, pin, mark read, voice, delete/leave), then username, phone, bio, pinned message and quick replies.
+- The profile is split into blocks: avatar, name and status; round Search, Mute and Pin buttons; an Info section (username, phone, bio); a Chat section (pinned message, quick replies, mark as read, voice reply); and a separate Delete or Leave row.
 - On round screens rows narrow and fade towards the top and bottom of the circle; the whole UI is drawn at 80% size to match the official apps.
 - Use chat options for message search, pinned messages, pinning chats, muting for 1 hour, 8 hours, 2 days or forever, and deleting or leaving a chat.
 - Swipe the folder tabs at the top of the chat list to switch between All chats and your Telegram folders. **Menu → Contacts** opens your contact list.
