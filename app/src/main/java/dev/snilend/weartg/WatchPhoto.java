@@ -63,7 +63,7 @@ final class WatchPhoto extends FrameLayout {
 
     message = new TextView(activity);
     message.setTextColor(Color.WHITE);
-    message.setTextSize(13);
+    Ui.size(message, 13);
     message.setGravity(Gravity.CENTER);
     message.setPadding(dp(8), dp(8), dp(8), dp(8));
     message.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -72,7 +72,7 @@ final class WatchPhoto extends FrameLayout {
     retry = new TextView(activity);
     retry.setText("Retry");
     retry.setTextColor(SKY);
-    retry.setTextSize(14);
+    Ui.size(retry, 14);
     retry.setGravity(Gravity.CENTER);
     retry.setPadding(dp(16), 0, dp(16), 0);
     retry.setBackground(surface(0xff102f45));
@@ -173,7 +173,7 @@ final class WatchPhoto extends FrameLayout {
   }
 
   private int dp(int value) {
-    return Math.round(value * getResources().getDisplayMetrics().density);
+    return Ui.px(getContext(), value);
   }
 
   private final class PhotoCanvas extends View {

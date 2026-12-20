@@ -17,6 +17,12 @@ s=s.replace('if (!km.isDeviceSecure() || km.isDeviceLocked()) {','if (false) {')
 s=s.replace('vault = new Vault(this);','vault = new Vault(this);\n    Telegram.instance().init(this);')
 open(p,'w',encoding='utf-8').write(s)
 PY
+python3 - "$out/java/dev/snilend/weartg/UpdateActivity.java" <<'PY'
+import sys
+p=sys.argv[1]; s=open(p,encoding='utf-8').read()
+s=s.replace('getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);','')
+open(p,'w',encoding='utf-8').write(s)
+PY
 cp "$here"/assets/* "$out/assets/demo/"
 "$bt/aapt2" compile --dir app/src/main/res -o "$out/resources.zip"
 "$bt/aapt2" link -I "$android" --manifest app/src/main/AndroidManifest.xml \

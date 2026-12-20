@@ -55,15 +55,6 @@ public final class MainActivity extends WatchActivity {
 
   /** Official-like proportions: render the whole UI (text and modules) slightly smaller. */
   @Override
-  protected void attachBaseContext(android.content.Context base) {
-    android.content.res.Configuration c =
-        new android.content.res.Configuration(base.getResources().getConfiguration());
-    c.densityDpi = Math.round(c.densityDpi * .8f);
-    c.fontScale = 1f;
-    super.attachBaseContext(base.createConfigurationContext(c));
-  }
-
-  @Override
   protected void onResume() {
     super.onResume();
     foreground = true;
@@ -91,6 +82,7 @@ public final class MainActivity extends WatchActivity {
         td = Telegram.instance();
         images = new WatchImages(td);
         design = new ChatUI(this, images);
+        design.selfId = selfId;
         td.listener = events;
         if (td.auth != null) authorize();
       } catch (LinkageError e) {
@@ -256,7 +248,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   private int dp(int v) {
-    return Math.round(v * getResources().getDisplayMetrics().density);
+    return Ui.px(this, v);
   }
 
   private void screen(String heading, Runnable parent) {
@@ -280,7 +272,7 @@ public final class MainActivity extends WatchActivity {
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
     // Wear OS list guidance: 5.2% side margins on every list.
-    int inset = Math.round(getResources().getDisplayMetrics().widthPixels * .052f / getResources().getDisplayMetrics().density);
+    int inset = Math.round(getResources().getDisplayMetrics().widthPixels * .052f / Ui.unit(this));
     list.setPadding(dp(inset), dp(inset + 6), dp(inset), dp(40));
     scroll.addView(list);
     setContentView(scroll);
@@ -322,11 +314,14 @@ public final class MainActivity extends WatchActivity {
     setContentView(root);
   }
 
-  /** Chat-list chrome sitting on the bezel: menu and search either side of the arc clock. */
+  /** Chat-list chrome: menu, curved clock band and search all on one orbit inside the bezel. */
   private void homeChrome(Runnable search) {
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
     float radius = Math.min(dm.widthPixels, dm.heightPixels) * .5f;
-    float size = dp(34), orbit = radius - dp(24), angle = (float) Math.toRadians(51);
+    float unit = Ui.unit(this);
+    float size = dp(30), orbit = ArcClock.orbit(radius, unit);
+    // The clock band spans about +-21 degrees; the buttons sit just beyond it on the same orbit.
+    float angle = (float) Math.toRadians(50);
     int offset = Math.round(radius - orbit * (float) Math.sin(angle) - size * .5f);
     int down = Math.round(radius - orbit * (float) Math.cos(angle) - size * .5f);
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
@@ -334,18 +329,30 @@ public final class MainActivity extends WatchActivity {
     holder.removeView(scroll);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     root.addView(new ArcClock(this), new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-    ImageButton menuButton = design.icon(R.drawable.more, "Menu", 34, ChatUI.DARK, this::menu);
+    ImageButton menuButton = design.icon(R.drawable.more, "Menu", 30, 0xff3a3a40, this::menu);
+    ringed(menuButton);
     FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(Math.round(size), Math.round(size), Gravity.TOP | Gravity.START);
     left.leftMargin = offset;
     left.topMargin = down;
     root.addView(menuButton, left);
-    ImageButton searchButton = design.icon(R.drawable.search, "Search chats", 34, ChatUI.DARK, search);
+    ImageButton searchButton = design.icon(R.drawable.search, "Search chats", 30, 0xff3a3a40, search);
+    ringed(searchButton);
     FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(Math.round(size), Math.round(size), Gravity.TOP | Gravity.END);
     right.rightMargin = offset;
     right.topMargin = down;
     root.addView(searchButton, right);
     root.setTag("wt-root");
     setContentView(root);
+  }
+
+  /** A bezel button that stays visible over list rows: lighter fill and a black ring. */
+  private void ringed(ImageButton b) {
+    GradientDrawable g = new GradientDrawable();
+    g.setShape(GradientDrawable.OVAL);
+    g.setColor(0xff3a3a40);
+    g.setStroke(dp(2), 0xff000000);
+    b.setBackground(g);
+    b.setPadding(dp(6), dp(6), dp(6), dp(6));
   }
 
   /** Clock cap hugging the top edge of the screen, with the time bent along the bezel. */
@@ -418,7 +425,7 @@ public final class MainActivity extends WatchActivity {
   private TextView label(String value, int size, int color) {
     TextView t = new TextView(this);
     t.setText(value);
-    t.setTextSize(size);
+    Ui.size(t, size);
     t.setTextColor(color);
     t.setGravity(Gravity.CENTER);
     t.setPadding(dp(6), dp(5), dp(6), dp(5));
@@ -470,38 +477,8 @@ public final class MainActivity extends WatchActivity {
     return t;
   }
 
-  private android.graphics.drawable.Drawable switchLook(boolean on) {
-    GradientDrawable track = new GradientDrawable();
-    track.setColor(on ? 0xff189af7 : 0xff48484e);
-    track.setCornerRadius(dp(13));
-    track.setSize(dp(44), dp(26));
-    GradientDrawable thumb = new GradientDrawable();
-    thumb.setShape(GradientDrawable.OVAL);
-    thumb.setColor(Color.WHITE);
-    thumb.setSize(dp(20), dp(20));
-    android.graphics.drawable.LayerDrawable look =
-        new android.graphics.drawable.LayerDrawable(
-            new android.graphics.drawable.Drawable[] {track, thumb});
-    look.setLayerGravity(
-        1, (on ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
-    look.setLayerInset(1, dp(3), 0, dp(3), 0);
-    look.setBounds(0, 0, dp(44), dp(26));
-    return look;
-  }
-
-  /** A row with an on/off switch; flips instantly and reports the new state. */
   private TextView toggle(String s, boolean on, Consumer<Boolean> change) {
-    boolean[] state = {on};
-    TextView t = tile(s, Color.WHITE, PANEL, () -> {});
-    t.setCompoundDrawablePadding(dp(8));
-    t.setCompoundDrawables(null, null, switchLook(on), null);
-    t.setOnClickListener(
-        v -> {
-          state[0] = !state[0];
-          t.setCompoundDrawables(null, null, switchLook(state[0]), null);
-          change.accept(state[0]);
-        });
-    return t;
+    return Tiles.toggle(this, list, s, on, change);
   }
 
   private TextView button(String s, Runnable action) {
@@ -530,7 +507,7 @@ public final class MainActivity extends WatchActivity {
     field.setHint(hint);
     field.setTextColor(Color.WHITE);
     field.setHintTextColor(MUTED);
-    field.setTextSize(16);
+    Ui.size(field, 16);
     field.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
     // Enter submits: a multi-line input type would make Enter insert a newline instead.
     field.setInputType(kind & ~InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -896,7 +873,10 @@ public final class MainActivity extends WatchActivity {
         break;
       case "authorizationStateReady":
         ready = true;
-        td.send(obj("getMe"), me -> selfId = me.optLong("id"));
+        td.send(obj("getMe"), me -> {
+          selfId = me.optLong("id");
+          if (design != null) design.selfId = selfId;
+        });
         NotifyService.sync(this);
         home();
         return;
@@ -933,6 +913,8 @@ public final class MainActivity extends WatchActivity {
   private final Map<Long, View> rows = new HashMap<>();
   private final List<JSONObject> pendingRows = new ArrayList<>();
   private LinearLayout composerView;
+  private long replyId;
+  private String replyPreview = "";
 
   private void home() {
     chats("", false, 30, null);
@@ -959,7 +941,7 @@ public final class MainActivity extends WatchActivity {
       View strip = folderStrip(reload);
       strip.setTag("keep");
       LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-      sp.leftMargin = sp.rightMargin = dp(54);
+      sp.leftMargin = sp.rightMargin = dp(68);
       sp.bottomMargin = dp(4);
       list.addView(strip, sp);
       if (design != null) homeChrome(search);
@@ -1072,6 +1054,8 @@ public final class MainActivity extends WatchActivity {
   private View folderStrip(Runnable reload) {
     HorizontalScrollView strip = new HorizontalScrollView(this);
     strip.setHorizontalScrollBarEnabled(false);
+    strip.setHorizontalFadingEdgeEnabled(true);
+    strip.setFadingEdgeLength(dp(18));
     LinearLayout tabs = new LinearLayout(this);
     strip.addView(tabs);
     boolean known = folderId <= 0;
@@ -1093,13 +1077,21 @@ public final class MainActivity extends WatchActivity {
       tabs.addView(folderChip(name, id == folderId, () -> { folderId = id; reload.run(); }));
     }
     if (!known) folderId = 0;
+    strip.post(
+        () -> {
+          for (int i = 0; i < tabs.getChildCount(); i++) {
+            View chip = tabs.getChildAt(i);
+            if ("on".equals(chip.getTag()))
+              strip.scrollTo(chip.getLeft() - (strip.getWidth() - chip.getWidth()) / 2, 0);
+          }
+        });
     return strip;
   }
 
   private TextView folderChip(String name, boolean on, Runnable action) {
     TextView chip = new TextView(this);
     chip.setText(name);
-    chip.setTextSize(13);
+    Ui.size(chip, 13);
     chip.setSingleLine(true);
     chip.setMaxWidth(dp(110));
     chip.setEllipsize(TextUtils.TruncateAt.END);
@@ -1111,6 +1103,7 @@ public final class MainActivity extends WatchActivity {
     shape.setCornerRadius(dp(18));
     chip.setBackground(shape);
     chip.setOnClickListener(v -> action.run());
+    if (on) chip.setTag("on");
     chip.setFilterTouchesWhenObscured(true);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
     lp.rightMargin = dp(6);
@@ -1203,8 +1196,11 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void menu() {
-    screen("Menu", this::home);
+    screen(null, this::home);
+    list.setPadding(dp(14), dp(40), dp(14), dp(40));
     if (design != null) clockPill();
+    TextView menuTitle = label("Menu", 18, SKY);
+    menuTitle.setTypeface(Typeface.DEFAULT_BOLD);
     button("Saved Messages", this::saved);
     toggle(
         "Notifications",
@@ -1272,6 +1268,7 @@ public final class MainActivity extends WatchActivity {
     screen(null, this::home);
     chat = id;
     title = id == selfId && selfId != 0 ? "Saved Messages" : name;
+    replyId = 0;
     td.send(obj("openChat", "chat_id", chat), r -> {});
     renderHistory(0, "");
   }
@@ -1307,29 +1304,31 @@ public final class MainActivity extends WatchActivity {
     boolean live = before == 0 && query.isEmpty();
     liveThread = live;
     LinearLayout header = design.line(false);
-    header.setPadding(dp(5), dp(16), dp(14), dp(5));
-    header.setBackground(design.shape(0xe0141416, 20));
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    header.setPadding(dp(18), 0, dp(20), 0);
+    header.setBackground(new ArcBack(this, 0xf0242428, dp((int) ArcClock.GAP)));
     FrameLayout head = new FrameLayout(this);
-    head.addView(design.avatar(title, chat, null, 26), dp(26), dp(26));
-    header.addView(head, dp(26), dp(26));
+    head.addView(design.avatar(title, chat, null, 22), dp(22), dp(22));
+    header.addView(head, dp(22), dp(22));
     TextView h = design.text(title, 12, Color.WHITE, true);
     h.setMaxLines(1);
     h.setMaxWidth(dp(72));
     h.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    h.setPadding(dp(7), 0, 0, 0);
+    h.setPadding(dp(6), 0, 0, 0);
     header.addView(h, new LinearLayout.LayoutParams(-2, -2));
     header.setOnClickListener(v -> options());
     header.setContentDescription("Chat profile");
     // Translucent panel pinned above the scrolling conversation.
-    list.setPadding(dp(8), dp(52), dp(8), dp(22));
+    list.setPadding(dp(8), dp(52), dp(8), 0);
     scroll.setGentle(true);
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
     FrameLayout root = new FrameLayout(this);
     holder.removeView(scroll);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    bar.topMargin = -dp(getResources().getConfiguration().isScreenRound() ? 12 : 0);
+    bar.topMargin = dp((int) ArcClock.GAP);
     
+    bar.height = dp((int) ArcClock.THICKNESS);
     root.addView(header, bar);
     root.setTag("wt-root");
     setContentView(root);
@@ -1341,7 +1340,7 @@ public final class MainActivity extends WatchActivity {
         info -> {
           if (isDestroyed() || !ready || style != design) return;
           head.removeAllViews();
-          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 26), dp(26), dp(26));
+          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 22), dp(22), dp(22));
         });
     TextView status = note("Loading…");
     pendingRows.clear();
@@ -1366,8 +1365,16 @@ public final class MainActivity extends WatchActivity {
           }
           if (live) {
             LinearLayout composer =
-                design.composer(this::attachments, () -> compose(0, null, ""), () -> voice(0));
-            composer.setPadding(dp(30), dp(3), dp(30), 0);
+                design.composer(
+                    this::attachments,
+                    () -> compose(replyId, null, ""),
+                    () -> voice(replyId),
+                    replyId == 0 ? null : replyPreview,
+                    () -> {
+                      replyId = 0;
+                      latest();
+                    });
+            composer.setPadding(dp(34), dp(3), dp(34), 0);
             composer.setTag("keep");
             add(composer);
             composerView = composer;
@@ -1564,8 +1571,8 @@ public final class MainActivity extends WatchActivity {
 
   private void attachments() {
     screen("Message", this::latest);
-    primary("Stickers", () -> stickers(0));
-    button("Voice note", () -> voice(0));
+    primary("Stickers", () -> stickers(replyId));
+    button("Voice note", () -> voice(replyId));
     button("Quick replies", this::quickReplies);
     button("Chat options", this::options);
   }
@@ -1762,8 +1769,8 @@ public final class MainActivity extends WatchActivity {
   private View actionCell(int icon, String caption, int background, Runnable run) {
     LinearLayout cell = design.line(true);
     cell.setGravity(Gravity.CENTER_HORIZONTAL);
-    cell.addView(round(icon, caption, background, run), dp(46), dp(46));
-    TextView t = design.text(caption, 10, MUTED, false);
+    cell.addView(round(icon, caption, background, run), dp(36), dp(36));
+    TextView t = design.text(caption, 9, MUTED, false);
     t.setGravity(Gravity.CENTER);
     t.setPadding(0, dp(3), 0, 0);
     cell.addView(t, -1, -2);
@@ -1774,7 +1781,7 @@ public final class MainActivity extends WatchActivity {
   /** Profile: avatar, name and status, then round action buttons (not a list of text rows). */
   private void options() {
     screen(null, this::latest);
-    list.setPadding(dp(10), dp(30), dp(10), dp(34));
+    list.setPadding(dp(10), dp(40), dp(10), dp(34));
     if (design != null) clockPill();
     FrameLayout face = new FrameLayout(this);
     LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(58), dp(58));
@@ -1789,7 +1796,7 @@ public final class MainActivity extends WatchActivity {
     sub.setVisibility(View.GONE);
     name.setPadding(0, 0, 0, 0);
     sub.setPadding(0, 0, 0, dp(0));
-    sub.setTextSize(12);
+    Ui.size(sub, 12);
     View details = new View(this);
     ChatUI style = design;
     call(
@@ -1899,10 +1906,11 @@ public final class MainActivity extends WatchActivity {
   private TextView section(String name) {
     TextView t = new TextView(this);
     t.setText(name);
-    t.setTextSize(14);
+    Ui.size(t, 14);
     t.setTypeface(Typeface.DEFAULT_BOLD);
     t.setTextColor(0xffd6d6da);
-    t.setPadding(dp(14), dp(16), 0, dp(6));
+    t.setGravity(Gravity.CENTER);
+    t.setPadding(0, dp(14), 0, dp(6));
     return t;
   }
 
@@ -1910,7 +1918,7 @@ public final class MainActivity extends WatchActivity {
   private TextView chip(String text, int color, Runnable action) {
     TextView t = new TextView(this);
     t.setText(text);
-    t.setTextSize(14);
+    Ui.size(t, 14);
     t.setTextColor(color);
     t.setGravity(Gravity.CENTER_VERTICAL);
     t.setMinHeight(dp(44));
@@ -1933,13 +1941,16 @@ public final class MainActivity extends WatchActivity {
     List<View> group = (List<View>) anchor.getTag();
     LinearLayout row = design.line(true);
     row.setPadding(dp(16), dp(8), dp(16), dp(8));
+    row.setGravity(Gravity.CENTER_HORIZONTAL);
     TextView l = new TextView(this);
+    l.setGravity(Gravity.CENTER);
     l.setText(label);
-    l.setTextSize(12);
+    Ui.size(l, 12);
     l.setTextColor(0xff9d9da3);
     TextView v = new TextView(this);
     v.setText(value);
-    v.setTextSize(16);
+    v.setGravity(Gravity.CENTER);
+    Ui.size(v, 16);
     v.setTextColor(Color.WHITE);
     row.addView(l);
     row.addView(v);
@@ -2055,6 +2066,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void send(long reply, JSONObject content) {
+    replyId = 0;
     submit(Requests.send(chat, reply, content), true);
   }
 
@@ -2100,9 +2112,14 @@ public final class MainActivity extends WatchActivity {
         obj("getMessageProperties", "chat_id", chat, "message_id", id),
         p -> {
           if (popup != mine) return;
-          if (p.optBoolean("can_be_replied")) {
-            button("Voice reply", () -> voice(id));
-          }
+          if (p.optBoolean("can_be_replied"))
+            button(
+                "Reply",
+                () -> {
+                  replyId = id;
+                  replyPreview = describe(m);
+                  latest();
+                });
           if (p.optBoolean("can_be_edited") && type(content).equals("messageText"))
             button("Edit", () -> compose(0, m, describe(m)));
           if (p.optBoolean("can_be_forwarded"))
@@ -2214,7 +2231,7 @@ public final class MainActivity extends WatchActivity {
       boolean first) {
     TextView chip = new TextView(this);
     chip.setText(name);
-    chip.setTextSize(13);
+    Ui.size(chip, 13);
     chip.setSingleLine(true);
     chip.setMaxWidth(dp(120));
     chip.setEllipsize(TextUtils.TruncateAt.END);
@@ -2303,7 +2320,7 @@ public final class MainActivity extends WatchActivity {
       } else {
         TextView emoji = new TextView(this);
         emoji.setText(s.optString("emoji"));
-        emoji.setTextSize(28);
+        Ui.size(emoji, 28);
         emoji.setGravity(Gravity.CENTER);
         holder.addView(emoji, new FrameLayout.LayoutParams(cell, cell));
       }

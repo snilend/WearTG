@@ -29,7 +29,7 @@ public final class WatchScroll extends ScrollView {
 
   public WatchScroll(Context c) {
     super(c);
-    density = getResources().getDisplayMetrics().density;
+    density = Ui.unit(getContext());
     rotaryFactor = ViewConfiguration.get(c).getScaledVerticalScrollFactor();
     setVerticalScrollBarEnabled(false);
     setClipToPadding(false);
@@ -212,6 +212,9 @@ public final class WatchScroll extends ScrollView {
       if (oy + h < -radius * .1f || oy > getHeight() + radius * .1f || w <= 0 || h <= 0) continue;
       Arch arch = ARCHES.get(v);
       if (!round) {
+        v.setScaleX(1);
+        v.setScaleY(1);
+        v.setTranslationY(0);
         if (arch != null && arch.cut) {
           arch.cut = false;
           v.setClipToOutline(false);
@@ -221,12 +224,31 @@ public final class WatchScroll extends ScrollView {
       }
       float r = Math.min(h * .5f, 24 * density);
       float allow = edge - r * .3f;
-      boolean inside = true;
-      for (int k = 0; k < 4 && inside; k++) {
-        float px = ox + ((k & 1) == 0 ? 0 : w) - cx, py = oy + ((k & 2) == 0 ? 0 : h) - cy;
-        inside = px * px + py * py <= allow * allow;
+      float mx = ox + w * .5f, my = oy + h * .5f;
+      float towards = my < cy ? 1 : -1; // direction of the screen centre along y
+      // Gentle fit: shrink the whole module (text included) until it sits inside the bezel,
+      // but never below MIN, so content stays readable; the rest is handled by the arch.
+      // Largest scale at which the module's content area (the rect minus its padding) sits
+      // inside the bezel; only the empty rim of the module is then trimmed into an arch.
+      float s = 1;
+      if (!fitsContent(mx, my, w, h, 1, towards, cx, cy, edge, density)) {
+        float lo = MIN_SCALE, hi = 1;
+        for (int step = 0; step < 9; step++) {
+          float mid = (lo + hi) * .5f;
+          if (fitsContent(mx, my, w, h, mid, towards, cx, cy, edge, density)) lo = mid;
+          else hi = mid;
+        }
+        s = lo;
       }
-      if (inside) {
+      float shift = (1 - s) * h * .5f * towards;
+      v.setPivotX(w * .5f);
+      v.setPivotY(h * .5f);
+      if (v.getScaleX() != s) {
+        v.setScaleX(s);
+        v.setScaleY(s);
+      }
+      if (v.getTranslationY() != shift) v.setTranslationY(shift);
+      if (fits(mx, my + shift, w * s, h * s, cx, cy, allow)) {
         if (arch != null && arch.cut) {
           arch.cut = false;
           v.setClipToOutline(false);
@@ -239,15 +261,17 @@ public final class WatchScroll extends ScrollView {
         ARCHES.put(v, arch);
         v.setOutlineProvider(ARCH);
       }
-      // (rect shrunk by r) ∩ (disc shrunk by r), then grown by r again: rounded arch corners.
+      // Local coordinates of the screen circle: L = centre + (P - moduleCentre - shift) / s.
+      float lr = r / s;
+      float lcx = w * .5f + (cx - mx) / s, lcy = h * .5f + (cy - my - shift) / s;
       shrunk.reset();
-      shrunk.addRect(r, r, w - r, h - r, android.graphics.Path.Direction.CW);
+      shrunk.addRect(lr, lr, w - lr, h - lr, android.graphics.Path.Direction.CW);
       disc.reset();
-      disc.addCircle(cx - ox, cy - oy, Math.max(1, edge - r), android.graphics.Path.Direction.CW);
+      disc.addCircle(lcx, lcy, Math.max(1, edge / s - lr), android.graphics.Path.Direction.CW);
       arch.path.reset();
       if (shrunk.op(disc, android.graphics.Path.Op.INTERSECT) && !shrunk.isEmpty()) {
         outline.setStyle(Paint.Style.STROKE);
-        outline.setStrokeWidth(2 * r);
+        outline.setStrokeWidth(2 * lr);
         outline.setStrokeJoin(Paint.Join.ROUND);
         band.reset();
         outline.getFillPath(shrunk, band);
@@ -258,6 +282,26 @@ public final class WatchScroll extends ScrollView {
       v.setClipToOutline(arch.cut);
       v.invalidateOutline();
     }
+  }
+
+  private static final float MIN_SCALE = .4f;
+
+  private static boolean fitsContent(
+      float mx, float my, float w, float h, float s, float towards,
+      float cx, float cy, float edge, float density) {
+    float pad = Math.min(20 * density * s, Math.min(w, h) * s * .3f);
+    float centre = my + (1 - s) * h * .5f * towards;
+    return fits(mx, centre, w * s - 2 * pad, h * s - 2 * pad, cx, cy, edge);
+  }
+
+  private static boolean fits(
+      float mx, float my, float w, float h, float cx, float cy, float allow) {
+    for (int k = 0; k < 4; k++) {
+      float px = mx + ((k & 1) == 0 ? -w : w) * .5f - cx;
+      float py = my + ((k & 2) == 0 ? -h : h) * .5f - cy;
+      if (px * px + py * py > allow * allow) return false;
+    }
+    return true;
   }
 
   private static float clamp(float value) {

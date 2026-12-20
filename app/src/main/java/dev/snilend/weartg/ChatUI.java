@@ -23,7 +23,7 @@ final class ChatUI {
   }
 
   int d(int n) {
-    return Math.round(c.getResources().getDisplayMetrics().density * n);
+    return Ui.px(c, n);
   }
 
   GradientDrawable shape(int color, int radius) {
@@ -42,7 +42,7 @@ final class ChatUI {
   TextView text(String value, int sp, int color, boolean bold) {
     TextView t = new TextView(c);
     t.setText(value);
-    t.setTextSize(sp);
+    Ui.size(t, sp);
     t.setTextColor(color);
     if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     t.setIncludeFontPadding(false);
@@ -67,8 +67,32 @@ final class ChatUI {
     l.addView(new Space(c), d(n), 1);
   }
 
+  /** The user's own account id: that chat is shown as "Saved Messages" with a bookmark avatar. */
+  long selfId;
+
+  String chatName(long id, String name) {
+    return selfId != 0 && id == selfId ? "Saved Messages" : name;
+  }
+
   FrameLayout avatar(String name, long id, JSONObject photo, int size) {
     FrameLayout a = new FrameLayout(c);
+    if (selfId != 0 && id == selfId) {
+      GradientDrawable blue =
+          new GradientDrawable(
+              GradientDrawable.Orientation.TL_BR, new int[] {0xff4cc6ff, 0xff1862d6});
+      blue.setShape(GradientDrawable.OVAL);
+      a.setBackground(blue);
+      a.setClipToOutline(true);
+      ImageView mark = new ImageView(c);
+      mark.setImageResource(R.drawable.saved);
+      mark.setColorFilter(Color.WHITE);
+      mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      int pad = d(Math.max(1, size * 3 / 14));
+      mark.setPadding(pad, pad, pad, pad);
+      a.addView(mark, -1, -1);
+      a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+      return a;
+    }
     int[] hues = {201, 337, 161, 256, 26, 188, 225, 282};
     int h = hues[Math.floorMod(Long.hashCode(id), hues.length)];
     GradientDrawable circle =
@@ -112,8 +136,8 @@ final class ChatUI {
 
   void bindChat(LinearLayout row, JSONObject chat, String preview, Runnable action) {
     row.removeAllViews();
-    String name = chat.optString("title");
     long id = chat.optLong("id");
+    String name = chatName(id, chat.optString("title"));
     int unread = chat.optInt("unread_count");
     JSONObject last = child(chat, "last_message");
     String date = time(last.optLong("date"));
@@ -176,18 +200,55 @@ final class ChatUI {
     return l;
   }
 
-  LinearLayout composer(Runnable plus, Runnable write, Runnable voice) {
-    LinearLayout bar = line(false);
-    bar.setGravity(Gravity.CENTER);
-    bar.addView(icon(R.drawable.plus, "Attachments and stickers", 35, DARK, plus), d(35), d(35));
-    gap(bar, 4);
-    TextView field = text("Message", 13, 0xffd0d0d6, false);
+  /**
+   * Input capsule at the end of the conversation. It reaches below the screen so the round bezel
+   * trims it into an arch; the side buttons sit higher, following the curve. A pending reply is
+   * quoted in a small card above it.
+   */
+  LinearLayout composer(Runnable plus, Runnable write, Runnable voice, String quote, Runnable cancel) {
+    LinearLayout box = line(true);
+    box.setGravity(Gravity.CENTER_HORIZONTAL);
+    if (quote != null) {
+      LinearLayout card = line(false);
+      card.setGravity(Gravity.CENTER_VERTICAL);
+      card.setBackground(shape(0xff1f2a36, 16));
+      card.setPadding(d(12), d(4), d(4), d(4));
+      TextView word = text("Reply", 10, ACCENT, true);
+      LinearLayout copy = line(true);
+      copy.addView(word);
+      TextView line = text(quote, 11, 0xffd0d0d6, false);
+      line.setMaxLines(1);
+      line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      copy.addView(line);
+      card.addView(copy, stretch());
+      ImageButton close = icon(R.drawable.close, "Cancel reply", 26, 0xff34404d, cancel);
+      card.addView(close, d(26), d(26));
+      LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(d(150), -2);
+      cp.bottomMargin = d(4);
+      box.addView(card, cp);
+    }
+    LinearLayout capsule = line(false);
+    capsule.setBackground(shape(0xff1a1a1d, 28));
+    capsule.setPadding(d(8), d(5), d(8), d(14));
+    ImageButton add = icon(R.drawable.plus, "Attachments and stickers", 34, 0xff2c2c31, plus);
+    LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(d(34), d(34));
+    ap.bottomMargin = d(10); // side buttons follow the curve of the bottom edge
+    capsule.addView(add, ap);
+    TextView field = text(quote == null ? "Message" : "Reply…", 13, 0xffd0d0d6, false);
     field.setGravity(Gravity.CENTER);
-    press(field, shape(0xff2a2a2e, 22), write);
-    bar.addView(field, new LinearLayout.LayoutParams(0, d(35), 1));
-    gap(bar, 4);
-    bar.addView(icon(R.drawable.mic, "Voice note", 35, 0xff0088ec, voice), d(35), d(35));
-    return bar;
+    press(field, shape(0xff2c2c31, 22), write);
+    LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, d(38), 1);
+    fp.leftMargin = d(4);
+    fp.rightMargin = d(4);
+    capsule.addView(field, fp);
+    ImageButton mic = icon(R.drawable.mic, "Voice note", 34, 0xff0088ec, voice);
+    LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(d(34), d(34));
+    mp.bottomMargin = d(10);
+    capsule.addView(mic, mp);
+    LinearLayout.LayoutParams capsuleParams = new LinearLayout.LayoutParams(-1, -2);
+    capsuleParams.bottomMargin = -d(12);
+    box.addView(capsule, capsuleParams);
+    return box;
   }
 
   LinearLayout bubble(boolean out) {

@@ -755,7 +755,7 @@ final class WatchPlayer extends FrameLayout {
   private TextView text(String value, int size, int color) {
     TextView view = new TextView(getContext());
     view.setText(value);
-    view.setTextSize(size);
+    Ui.size(view, size);
     view.setTextColor(color);
     view.setGravity(Gravity.CENTER);
     view.setIncludeFontPadding(false);
@@ -770,7 +770,7 @@ final class WatchPlayer extends FrameLayout {
   }
 
   private int dp(int value) {
-    return Math.round(value * getResources().getDisplayMetrics().density);
+    return Ui.px(getContext(), value);
   }
 
   private final class Attempt {
@@ -911,7 +911,7 @@ final class WatchPlayer extends FrameLayout {
     @Override
     protected void onDraw(Canvas canvas) {
       super.onDraw(canvas);
-      float scale = getResources().getDisplayMetrics().density;
+      float scale = Ui.unit(getContext());
       canvas.save();
       canvas.translate(getWidth() / 2f, getHeight() / 2f);
       canvas.scale(scale, scale);
