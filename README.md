@@ -13,11 +13,35 @@ WearTG is an unofficial, standalone Telegram client for Wear OS 3 and newer (And
 - View photos, play voice notes, or choose **More → Voice note** to record up to 60 seconds. Grant microphone permission if prompted, tap Record, stop and review, then send or discard. Leaving the recording screen stops and discards the recording.
 - Use chat options for message search, pinned messages, pinning chats and a one-hour mute.
 
-## Set up
+## Self-updates in 0.2.0
+
+One APK contains the Telegram client, update settings, scheduler, download verifier and installer. There is no companion app, separate installer app or permanent ADB connection. Signed updates replace the existing package and preserve its private data.
+
+### One-time installation
+
+Use the signed WearTG.apk with the same signing identity as the previous watch installation. On the watch, enable ADB and wireless debugging and select **Pair new device**. With the watch and computer on the same trusted Wi-Fi network, run the following command from a checkout with the release build and matching checksum.
+
+```sh
+./install-watch.sh
+```
+
+Enter the pairing address and code, then enter the separate connection address from the main wireless debugging screen. The script runs an in-place install and enables package installation for WearTG and update notifications. This is a powerful Android permission. Grant it only to a trusted build. Never uninstall to resolve a signer mismatch unless you intend to erase local data. Disable both debugging switches afterwards.
+
+Open **Updates** from setup or the chat menu. If **Allow installs** appears, the watch still needs permission. Some watches do not expose that system settings screen. Run the setup script again for the same package if the permission was reset. A firmware or device policy can still prohibit installation.
+
+### Update preferences
+
+By default Android schedules a GitHub check about every 12 hours. It can defer background jobs to save power. WearTG downloads stable APKs over Wi-Fi, then requests automatic installation when charging at 30% or higher with the app in the background. The watch may ask for approval. Tap the update notification or open **Updates → Install update**. On a paired watch, the Bluetooth internet proxy may not count as Wi-Fi. Connect directly to Wi-Fi or turn off the Wi-Fi-only setting to use other connections.
+
+**Updates → Settings** lets you disable scheduled checks, downloads or installs, choose 6, 12, 24 or 48 hours, change the battery threshold, relax network and charging restrictions, or opt into beta releases. **Check now** checks and optionally downloads. Manual installation bypasses the charging preference and keeps the battery minimum. Turning off automatic checks leaves manual checks available. No update may downgrade the installed version code.
+
+Checks use GitHub's public releases API for snilend/WearTG. GitHub receives ordinary connection information such as the IP address. WearTG sends no Telegram data or credentials to GitHub. All releases require a detached signature over the APK, version name and code using the installed APK signer's RSA key. The client also checks Android package identity and signer, then hands the verified file to Android's package installer. Release notes are plain text from GitHub and are not authenticated by the detached signature. See [release instructions](UPDATES.md).
+
+## Telegram setup
 
 1. Set a PIN or pattern on your watch. Use a trusted keyboard.
 2. Get your own application ID and hash from [Telegram API development tools](https://my.telegram.org/apps). See [Telegram’s instructions](https://core.telegram.org/api/obtaining_api_id). You need an existing Telegram account. Never post credentials or login codes in GitHub issues.
-3. Build below and install via Android Debug Bridge on a paired development watch. Disable wireless debugging when finished.
+3. Install as described above, or build a local development copy below.
 4. Enter the numeric API ID and 32-character API hash once on the watch. Choose QR login and scan from **Telegram → Settings → Devices → Link Desktop Device** on the phone, or use a phone number with country code. Telegram may ask for a login code, email verification or two-step password.
 5. Check the new session in Telegram Devices. If the watch is lost, terminate that session from a trusted device.
 
@@ -33,7 +57,7 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 adb install -r build/WearTG-debug.apk
 ```
 
-The build pins Maven Central artifacts by SHA-256, compiles Java, packages four ABIs, and generates a local development signing key under the ignored build directory. Keep that key private and retain it for updates. This key is for local testing only. Use separate production signing infrastructure for distribution.
+The default debug build uses a different, local identity and cannot accept official release updates. The build pins Maven Central artifacts by SHA-256, compiles Java, packages four ABIs, and generates a local development signing key under the ignored build directory. Keep that key private and retain it for updates. This key is for local testing only. Use separate production signing infrastructure for distribution.
 
 The test script runs host-side request tests against the compiled classes and checks APK signatures, alignment, permissions, watch metadata and native libraries. Rebuild before testing changed source. See [the device checklist](TESTING.md) for live checks.
 
@@ -42,7 +66,7 @@ The test script runs host-side request tests against the compiled classes and ch
 - The app requires a secure device lock. Android Keystore protects a local AES-GCM key used to encrypt the API credentials and a random 256-bit TDLib database key. The TDLib database is encrypted. The Keystore key requires an unlocked device for use.
 - Media and voice drafts use private app storage and rely on Android device encryption. They do not have a separate application encryption layer. Unsent voice files may survive a crash. Stale recordings older than one day are cleaned up on a subsequent cold start.
 - Android backup, cleartext HTTP and screenshots are disabled. The app disables TDLib logging and includes no advertising SDK or analytics service. The network stack is native TDLib. Normal Telegram cloud chats retain Telegram’s cloud-chat security model. Secret chats are disabled.
-- Network access is required. Microphone permission is optional. No contacts or shared storage permission is requested. Sign-out ends the Telegram session. Clear app data in watch settings to erase local configuration.
+- Network access is required. The updater uses network-state access, persistent scheduled jobs, installation permissions and optional notification access. Microphone permission is optional. No contacts or shared storage permission is requested. Sign-out ends the Telegram session. Clear app data in watch settings to erase local configuration.
 - Native TDLib comes from a [third-party Android build](https://github.com/g000sha256/tdl-coroutines). Hash checks pin the bytes, but do not independently verify their source. See [notices](notices/NOTICE.txt). The client has not had an independent security audit.
 - This version focuses on foreground messaging. It lacks background push notifications, calls, stories, multi-account support, general attachment uploads, video playback, full rich text rendering, topic navigation and account registration. Editing converts text to plain text. Some messages show a type label or caption only. Most recent search results are shown first.
 - This is not a production release. Review [Telegram’s API terms](https://core.telegram.org/api/terms) before distribution.

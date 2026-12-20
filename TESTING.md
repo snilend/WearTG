@@ -11,3 +11,10 @@ Run on a disposable emulator or a development watch with an existing test accoun
 7. Deny microphone access and verify text still works. Record, play, discard, then record and send. Check the peer can play the audio. Interrupt recording by switching apps.
 8. Check 192 dp and larger round screens, rotary scrolling, large text, physical back and touch targets. Verify transitions after sleep and unlock.
 9. Sign out and confirm session removal on the phone. Clear local app data before returning a borrowed watch.
+
+## Self-update checks
+
+- Run `./test.sh --release` after a release build. Verify the channel, signature, wrong-version, tampered APK, URL, rollback and manifest checks.
+- On a disposable watch, install an earlier signed version with the one-time setup script. Check that the installer permission is enabled and turn off debugging. Check the stable and beta selectors, release notes, download and install.
+- Use mobile data with Wi-Fi-only enabled, then reconnect to Wi-Fi. Test low battery, off charger, active app and a charging background watch. Check the pending confirmation fallback on a device that requires approval.
+- Verify that the new build preserves the account, chat database and preferences, and schedules the next check. Decline an install and confirm it is not retried until requested or a different release appears.

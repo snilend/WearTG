@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
     vault = new Vault(this);
+    Updates.schedule(this, false);
     screen("WearTG", null);
   }
 
@@ -55,6 +56,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    Updates.visible = true;
     KeyguardManager km = getSystemService(KeyguardManager.class);
     if (!km.isDeviceSecure() || km.isDeviceLocked()) {
       if (td != null) {
@@ -86,6 +88,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onPause() {
     foreground = false;
+    Updates.visible = false;
     if (recorder.recording()) {
       recorder.discard();
       latest();
@@ -342,6 +345,7 @@ public final class MainActivity extends Activity {
                   }
                 },
                 this::setup));
+    button("Updates", this::updates);
     note("Use the API ID and hash from my.telegram.org. Enter them only on your watch.");
   }
 
@@ -374,10 +378,11 @@ public final class MainActivity extends Activity {
             "system_version",
             Build.VERSION.RELEASE,
             "application_version",
-            "0.1.0"),
+            Updates.installed(this).versionName),
         r -> {});
     button("Retry", this::authorize);
     button("Reset", this::reset);
+    button("Updates", this::updates);
   }
 
   private void authorize() {
@@ -393,6 +398,7 @@ public final class MainActivity extends Activity {
           note("Unable to unlock secure storage.");
           button("Retry", this::authorize);
           button("Reset", this::reset);
+          button("Updates", this::updates);
         }
         break;
       case "authorizationStateWaitPhoneNumber":
@@ -417,6 +423,7 @@ public final class MainActivity extends Activity {
                             obj("setAuthenticationPhoneNumber", "phone_number", s.trim()), r -> {}),
                     this::authorize));
         button("Reset", this::reset);
+        button("Updates", this::updates);
         break;
       case "authorizationStateWaitOtherDeviceConfirmation":
         screen("Link device", null);
@@ -725,10 +732,15 @@ public final class MainActivity extends Activity {
     }
   }
 
+  private void updates() {
+    startActivity(new Intent(this, UpdateActivity.class));
+  }
+
   private void menu() {
     screen("WearTG", this::home);
     button("Saved Messages", this::saved);
     button("Archive", () -> chats("", true, 30, null));
+    button("Updates", this::updates);
     button(
         "Clear media",
         () ->
@@ -760,7 +772,7 @@ public final class MainActivity extends Activity {
                 "Sign out",
                 () -> call(obj("logOut"), r -> {}),
                 this::menu));
-    note("WearTG 0.1 • Unofficial client");
+    note("WearTG " + Updates.installed(this).versionName + " • Unofficial client");
   }
 
   private String describe(JSONObject message) {
