@@ -264,6 +264,15 @@ public final class WatchScroll extends ScrollView {
         }
         s = lo;
       }
+      // Full-strength scaling toward the top and bottom edges, eased so it never jumps:
+      // the module shrinks smoothly as its centre approaches the bezel.
+      float zone = getHeight() * .34f;
+      float away = Math.min(my, getHeight() - my);
+      if (away < zone) {
+        float t = Math.max(0, away / zone);
+        float eased = t * t * (3 - 2 * t);
+        s = Math.min(s, CURVE_MIN + (1 - CURVE_MIN) * eased);
+      }
       float shift = (1 - s) * h * .5f * towards;
       v.setPivotX(w * .5f);
       v.setPivotY(h * .5f);
@@ -309,6 +318,7 @@ public final class WatchScroll extends ScrollView {
   }
 
   private static final float MIN_SCALE = .4f;
+  private static final float CURVE_MIN = .55f;
 
   private static boolean fitsContent(
       float mx, float my, float w, float h, float s, float towards,
