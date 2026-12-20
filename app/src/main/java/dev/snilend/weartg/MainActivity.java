@@ -264,7 +264,8 @@ public final class MainActivity extends WatchActivity {
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
-    int inset = getResources().getConfiguration().isScreenRound() ? 13 : 8;
+    // Wear OS list guidance: 5.2% side margins on every list.
+    int inset = Math.round(getResources().getDisplayMetrics().widthPixels * .052f / getResources().getDisplayMetrics().density);
     list.setPadding(dp(inset), dp(inset + 6), dp(inset), dp(40));
     scroll.addView(list);
     setContentView(scroll);
@@ -1538,11 +1539,11 @@ public final class MainActivity extends WatchActivity {
     screen(null, this::latest);
     list.setPadding(dp(14), dp(12), dp(14), dp(34));
     FrameLayout face = new FrameLayout(this);
-    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(48), dp(48));
+    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(56), dp(56));
     fl.gravity = Gravity.CENTER_HORIZONTAL;
     fl.bottomMargin = dp(2);
     list.addView(face, fl);
-    face.addView(design.avatar(title, chat, null, 48), dp(48), dp(48));
+    face.addView(design.avatar(title, chat, null, 56), dp(56), dp(56));
     TextView name = label(title, 15, Color.WHITE);
     name.setTypeface(Typeface.DEFAULT_BOLD);
     name.setMaxLines(2);
@@ -1557,7 +1558,7 @@ public final class MainActivity extends WatchActivity {
         c -> {
           if (design != style) return;
           face.removeAllViews();
-          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 48), dp(48), dp(48));
+          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 56), dp(56), dp(56));
           JSONObject kind = child(c, "type");
           boolean direct = type(kind).matches("chatType(Private|Secret)");
           boolean group = type(kind).matches("chatType(BasicGroup|Supergroup)");
@@ -1649,7 +1650,7 @@ public final class MainActivity extends WatchActivity {
     t.setTextSize(10);
     t.setTextColor(MUTED);
     t.setLetterSpacing(.08f);
-    t.setPadding(dp(14), dp(8), 0, dp(2));
+    t.setPadding(dp(14), dp(16), 0, dp(4));
     return t;
   }
 
