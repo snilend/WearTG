@@ -322,6 +322,32 @@ public final class MainActivity extends WatchActivity {
     setContentView(root);
   }
 
+  /** Chat-list chrome sitting on the bezel: menu and search either side of the arc clock. */
+  private void homeChrome(Runnable search) {
+    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+    float radius = Math.min(dm.widthPixels, dm.heightPixels) * .5f;
+    float size = dp(34), orbit = radius - dp(24), angle = (float) Math.toRadians(51);
+    int offset = Math.round(radius - orbit * (float) Math.sin(angle) - size * .5f);
+    int down = Math.round(radius - orbit * (float) Math.cos(angle) - size * .5f);
+    android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
+    FrameLayout root = new FrameLayout(this);
+    holder.removeView(scroll);
+    root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    root.addView(new ArcClock(this), new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+    ImageButton menuButton = design.icon(R.drawable.more, "Menu", 34, ChatUI.DARK, this::menu);
+    FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(Math.round(size), Math.round(size), Gravity.TOP | Gravity.START);
+    left.leftMargin = offset;
+    left.topMargin = down;
+    root.addView(menuButton, left);
+    ImageButton searchButton = design.icon(R.drawable.search, "Search chats", 34, ChatUI.DARK, search);
+    FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(Math.round(size), Math.round(size), Gravity.TOP | Gravity.END);
+    right.rightMargin = offset;
+    right.topMargin = down;
+    root.addView(searchButton, right);
+    root.setTag("wt-root");
+    setContentView(root);
+  }
+
   /** Clock cap hugging the top edge of the screen, with the time bent along the bezel. */
   private void clockPill() {
     ArcClock clock = new ArcClock(this);
@@ -924,17 +950,20 @@ public final class MainActivity extends WatchActivity {
         () -> form("Search", "Name", "", 1, "Search", s -> chats(s, false, 30, forward), reload);
     String heading =
         forward != null ? "Forward" : archive ? "Archive" : query.isEmpty() ? "Chats" : query;
-    LinearLayout topBar =
-        design.top(
-            heading, parent == null, parent == null ? this::menu : this::onBackPressed, search);
-    topBar.setTag("keep");
-    add(topBar);
     if (parent == null) {
+      list.setPadding(dp(4), dp(36), dp(4), dp(24));
       View strip = folderStrip(reload);
       strip.setTag("keep");
-      add(strip);
+      LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+      sp.leftMargin = sp.rightMargin = dp(54);
+      sp.bottomMargin = dp(4);
+      list.addView(strip, sp);
+      if (design != null) homeChrome(search);
+    } else {
+      LinearLayout topBar = design.top(heading, false, this::onBackPressed, search);
+      topBar.setTag("keep");
+      add(topBar);
     }
-    if (parent == null && design != null) clockPill();
     TextView status = note("Loading…");
     JSONObject request =
         query.isEmpty()
@@ -1658,27 +1687,38 @@ public final class MainActivity extends WatchActivity {
       map.setBackground(design.shape(0xff121b26, 13));
       map.setClipToOutline(true);
       map.setContentDescription("Map preview");
-      bubble.addView(map, dp(out ? 168 : 150), dp(100));
+      bubble.addView(map, dp(out ? 186 : 172), dp(104));
       loadMap(map, where, 132, 84);
       map.setOnClickListener(v -> locationScreen(m));
       map.setOnLongClickListener(v -> bubble.performLongClick());
       body = type(content).equals("messageVenue") ? child(content, "venue").optString("title") : "";
     }
+    boolean inline = false;
+    LinearLayout inlineRow = null;
     if (!body.isEmpty()) {
       TextView text = design.text(body, 15, Color.WHITE, false);
       text.setSingleLine(false);
       text.setMaxLines(12);
-      text.setMaxWidth(dp(out ? 168 : 150));
-      text.setMinWidth(dp(56));
+      text.setMaxWidth(dp(out ? 186 : 172));
+      text.setMinWidth(dp(24));
       text.setPadding(0, dp(2), 0, dp(2));
-      bubble.addView(text, -2, -2);
+      inline = media == null && body.length() <= 22 && body.indexOf('\n') < 0;
+      if (inline) {
+        inlineRow = design.line(false);
+        inlineRow.setGravity(Gravity.BOTTOM);
+        inlineRow.addView(text, -2, -2);
+        bubble.addView(inlineRow, -2, -2);
+      } else bubble.addView(text, -2, -2);
     }
     StringBuilder counts = new StringBuilder();
     reactions(m)
         .forEach((emoji, r) -> counts.append(emoji).append(r.optInt("total_count")).append(" "));
     TextView clock = design.text(counts + time, 10, out ? 0xffd5ecff : ChatUI.GRAY, false);
     clock.setGravity(Gravity.END);
-    bubble.addView(clock, -1, -2);
+    if (inline) {
+      clock.setPadding(dp(10), 0, 0, dp(3));
+      inlineRow.addView(clock, -2, -2);
+    } else bubble.addView(clock, -1, -2);
     bubble.setOnClickListener(
         v -> {
           if (media != null) showMedia(media);
@@ -1690,7 +1730,7 @@ public final class MainActivity extends WatchActivity {
           actions(m);
           return true;
         });
-    int width = media != null ? dp(out ? 146 : 138) : ViewGroup.LayoutParams.WRAP_CONTENT;
+    int width = media != null ? dp(out ? 176 : 168) : ViewGroup.LayoutParams.WRAP_CONTENT;
     wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
     WatchScroll.module(wrap, bubble);
     rows.put(m.optLong("id"), wrap);
@@ -1730,20 +1770,22 @@ public final class MainActivity extends WatchActivity {
   /** Profile: avatar, name and status, then round action buttons (not a list of text rows). */
   private void options() {
     screen(null, this::latest);
-    list.setPadding(dp(14), dp(12), dp(14), dp(34));
+    list.setPadding(dp(10), dp(30), dp(10), dp(34));
+    if (design != null) clockPill();
     FrameLayout face = new FrameLayout(this);
-    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(50), dp(50));
+    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(58), dp(58));
     fl.gravity = Gravity.CENTER_HORIZONTAL;
-    fl.bottomMargin = dp(2);
+    fl.bottomMargin = dp(0);
     list.addView(face, fl);
-    face.addView(design.avatar(title, chat, null, 50), dp(50), dp(50));
-    TextView name = label(title, 20, Color.WHITE);
+    face.addView(design.avatar(title, chat, null, 58), dp(58), dp(58));
+    TextView name = label(title, 18, Color.WHITE);
     name.setTypeface(Typeface.DEFAULT);
     name.setMaxLines(2);
     TextView sub = note("");
     sub.setVisibility(View.GONE);
     name.setPadding(0, 0, 0, 0);
-    sub.setPadding(0, 0, 0, dp(2));
+    sub.setPadding(0, 0, 0, dp(0));
+    sub.setTextSize(12);
     View details = new View(this);
     ChatUI style = design;
     call(
@@ -1751,7 +1793,7 @@ public final class MainActivity extends WatchActivity {
         c -> {
           if (design != style) return;
           face.removeAllViews();
-          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 50), dp(50), dp(50));
+          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 58), dp(58), dp(58));
           JSONObject big = child(child(c, "photo"), "big");
           if (MediaItem.valid(big)) face.setOnClickListener(v -> showPhotoFile(big));
           JSONObject kind = child(c, "type");
@@ -1799,7 +1841,24 @@ public final class MainActivity extends WatchActivity {
           JSONObject list0 = where;
           boolean pin0 = pinned;
           LinearLayout row1 = design.line(false);
-          row1.setPadding(0, dp(6), 0, dp(4));
+          row1.setPadding(dp(18), dp(8), dp(18), dp(4));
+          boolean[] isMuted = {muted};
+          View muteCell = actionCell(R.drawable.bell, "Mute", 0xff202023, () -> {});
+          ImageButton muteButton = (ImageButton) ((LinearLayout) muteCell).getChildAt(0);
+          Runnable paint =
+              () -> {
+                muteButton.setBackground(design.shape(isMuted[0] ? 0xffffffff : 0xff202023, 46));
+                muteButton.setColorFilter(isMuted[0] ? 0xff1a1a1d : 0xffffffff);
+                ((TextView) ((LinearLayout) muteCell).getChildAt(1)).setText(isMuted[0] ? "Muted" : "Mute");
+              };
+          paint.run();
+          muteButton.setOnClickListener(
+              v -> {
+                muteChoice(settings, isMuted[0]);
+                isMuted[0] = !isMuted[0];
+                paint.run();
+              });
+          row1.addView(muteCell);
           row1.addView(actionCell(R.drawable.pin, "Pinned", 0xff202023, this::pinned));
           String verb = group ? "Leave" : "Delete";
           row1.addView(
@@ -1829,7 +1888,6 @@ public final class MainActivity extends WatchActivity {
                                   }),
                           this::options)));
           add(row1);
-          toggle("Mute", muted, on -> muteChoice(settings, !on));
           add(details);
         });
   }
