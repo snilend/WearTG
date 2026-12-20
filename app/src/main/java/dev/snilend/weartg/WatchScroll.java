@@ -224,6 +224,11 @@ public final class WatchScroll extends ScrollView {
    * Official-style edges: a module that would cross the bezel becomes an arch, its outer side
    * concentric with the screen and its corners rounded. Modules fully inside are untouched.
    */
+  private static final class Entry {
+    View v;
+    float ox, oy, w, h, s = 1, shift;
+  }
+
   private void transformChildren() {
     if (flat || getChildCount() == 0 || !(getChildAt(0) instanceof LinearLayout)) return;
     LinearLayout list = (LinearLayout) getChildAt(0);
@@ -232,63 +237,97 @@ public final class WatchScroll extends ScrollView {
     float cx = getWidth() * .5f, cy = getHeight() * .5f;
     float edge = radius - 3 * density;
     int scroll = getScrollY();
+    java.util.ArrayList<Entry> items = new java.util.ArrayList<>();
     for (int i = 0, n = list.getChildCount(); i < n; i++) {
       View row = list.getChildAt(i);
       if (row.getVisibility() == GONE || "keep".equals(row.getTag())) continue;
       View v = MODULES.containsKey(row) ? MODULES.get(row) : row;
       if (v == null) v = row;
-      float ox = list.getLeft() + row.getLeft() + (v == row ? 0 : v.getLeft());
-      float oy = list.getTop() + row.getTop() - scroll + (v == row ? 0 : v.getTop());
-      float w = v.getWidth(), h = v.getHeight();
-      if (oy + h < -radius * .1f || oy > getHeight() + radius * .1f || w <= 0 || h <= 0) continue;
-      Arch arch = ARCHES.get(v);
-      if (!round) {
-        v.setScaleX(1);
-        v.setScaleY(1);
-        v.setTranslationY(0);
+      Entry e = new Entry();
+      e.v = v;
+      e.ox = list.getLeft() + row.getLeft() + (v == row ? 0 : v.getLeft());
+      e.oy = list.getTop() + row.getTop() - scroll + (v == row ? 0 : v.getTop());
+      e.w = v.getWidth();
+      e.h = v.getHeight();
+      if (e.oy + e.h < -radius * .1f || e.oy > getHeight() + radius * .1f || e.w <= 0 || e.h <= 0)
+        continue;
+      items.add(e);
+    }
+    if (!round) {
+      for (Entry e : items) {
+        e.v.setScaleX(1);
+        e.v.setScaleY(1);
+        e.v.setTranslationY(0);
+        Arch arch = ARCHES.get(e.v);
         if (arch != null && arch.cut) {
           arch.cut = false;
-          v.setClipToOutline(false);
-          v.invalidateOutline();
+          e.v.setClipToOutline(false);
+          e.v.invalidateOutline();
         }
-        continue;
       }
-      float r = Math.min(h * .5f, 24 * density);
-      float allow = edge - r * .3f;
-      float mx = ox + w * .5f, my = oy + h * .5f;
-      float towards = my < cy ? 1 : -1; // direction of the screen centre along y
-      // Gentle fit: shrink the whole module (text included) until it sits inside the bezel,
-      // but never below MIN, so content stays readable; the rest is handled by the arch.
-      // Largest scale at which the module's content area (the rect minus its padding) sits
-      // inside the bezel; only the empty rim of the module is then trimmed into an arch.
-      float s = 1;
-      if (!fitsContent(mx, my, w, h, 1, towards, cx, cy, edge, density)) {
+      return;
+    }
+    // Pass 1: the scale of every module.
+    for (Entry e : items) {
+      float mx = e.ox + e.w * .5f, my = e.oy + e.h * .5f;
+      float towards = my < cy ? 1 : -1;
+      float sc = 1;
+      if (!fitsContent(mx, my, e.w, e.h, 1, towards, cx, cy, edge, density)) {
         float lo = MIN_SCALE, hi = 1;
         for (int step = 0; step < 9; step++) {
           float mid = (lo + hi) * .5f;
-          if (fitsContent(mx, my, w, h, mid, towards, cx, cy, edge, density)) lo = mid;
+          if (fitsContent(mx, my, e.w, e.h, mid, towards, cx, cy, edge, density)) lo = mid;
           else hi = mid;
         }
-        s = lo;
+        sc = lo;
       }
-      // Full-strength scaling toward the top and bottom edges, eased so it never jumps:
-      // the module shrinks smoothly as its centre approaches the bezel.
+      // Eased, full-strength shrink toward the top and bottom edges.
       float zone = getHeight() * .34f;
       float away = Math.min(my, getHeight() - my);
       if (away < zone) {
         float t = Math.max(0, away / zone);
         float eased = t * t * (3 - 2 * t);
-        s = Math.min(s, CURVE_MIN + (1 - CURVE_MIN) * eased);
+        sc = Math.min(sc, CURVE_MIN + (1 - CURVE_MIN) * eased);
       }
-      float shift = (1 - s) * h * .5f * towards;
+      e.s = sc;
+    }
+    // Pass 2: stack the scaled modules outward from the middle so every gap keeps its original
+    // size. Each module is placed one original gap beyond its inner neighbour.
+    float previousEdge = Float.NaN, previousOriginal = 0;
+    for (int i = 0; i < items.size(); i++) {
+      Entry e = items.get(i);
+      if (e.oy + e.h * .5f < cy) continue;
+      float top = Float.isNaN(previousEdge) ? e.oy : previousEdge + (e.oy - previousOriginal);
+      e.shift = top + e.s * e.h * .5f - (e.oy + e.h * .5f);
+      previousEdge = top + e.s * e.h;
+      previousOriginal = e.oy + e.h;
+    }
+    previousEdge = Float.NaN;
+    previousOriginal = 0;
+    for (int i = items.size() - 1; i >= 0; i--) {
+      Entry e = items.get(i);
+      if (e.oy + e.h * .5f >= cy) continue;
+      float bottom = Float.isNaN(previousEdge) ? e.oy + e.h : previousEdge - (previousOriginal - (e.oy + e.h));
+      e.shift = bottom - e.s * e.h * .5f - (e.oy + e.h * .5f);
+      previousEdge = bottom - e.s * e.h;
+      previousOriginal = e.oy;
+    }
+    // Pass 3: apply, trimming whatever still crosses the bezel into an arch.
+    for (Entry e : items) {
+      View v = e.v;
+      float w = e.w, h = e.h, sc = e.s, shift = e.shift;
+      float mx = e.ox + w * .5f, my = e.oy + h * .5f;
+      float r = Math.min(h * .5f, 24 * density);
+      float allow = edge - r * .3f;
+      Arch arch = ARCHES.get(v);
       v.setPivotX(w * .5f);
       v.setPivotY(h * .5f);
-      if (v.getScaleX() != s) {
-        v.setScaleX(s);
-        v.setScaleY(s);
+      if (v.getScaleX() != sc) {
+        v.setScaleX(sc);
+        v.setScaleY(sc);
       }
       if (v.getTranslationY() != shift) v.setTranslationY(shift);
-      if (fits(mx, my + shift, w * s, h * s, cx, cy, allow)) {
+      if (fits(mx, my + shift, w * sc, h * sc, cx, cy, allow)) {
         if (arch != null && arch.cut) {
           arch.cut = false;
           v.setClipToOutline(false);
@@ -302,12 +341,12 @@ public final class WatchScroll extends ScrollView {
         v.setOutlineProvider(ARCH);
       }
       // Local coordinates of the screen circle: L = centre + (P - moduleCentre - shift) / s.
-      float lr = r / s;
-      float lcx = w * .5f + (cx - mx) / s, lcy = h * .5f + (cy - my - shift) / s;
+      float lr = r / sc;
+      float lcx = w * .5f + (cx - mx) / sc, lcy = h * .5f + (cy - my - shift) / sc;
       shrunk.reset();
       shrunk.addRect(lr, lr, w - lr, h - lr, android.graphics.Path.Direction.CW);
       disc.reset();
-      disc.addCircle(lcx, lcy, Math.max(1, edge / s - lr), android.graphics.Path.Direction.CW);
+      disc.addCircle(lcx, lcy, Math.max(1, edge / sc - lr), android.graphics.Path.Direction.CW);
       arch.path.reset();
       if (shrunk.op(disc, android.graphics.Path.Op.INTERSECT) && !shrunk.isEmpty()) {
         outline.setStyle(Paint.Style.STROKE);
