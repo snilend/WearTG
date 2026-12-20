@@ -346,6 +346,16 @@ public final class MainActivity extends WatchActivity {
     setContentView(root);
   }
 
+  /** Soft fade at the top or bottom of the chat; messages slide underneath the bars. */
+  private View shade(boolean top) {
+    View v = new View(this);
+    v.setBackground(
+        new GradientDrawable(
+            top ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP,
+            new int[] {0xcc000000, 0x00000000}));
+    return v;
+  }
+
   /** A bezel button that stays visible over list rows: lighter fill and a black ring. */
   private void ringed(ImageButton b) {
     GradientDrawable g = new GradientDrawable();
@@ -1325,6 +1335,8 @@ public final class MainActivity extends WatchActivity {
     FrameLayout root = new FrameLayout(this);
     holder.removeView(scroll);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    root.addView(shade(true), new FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP));
+    if (live) root.addView(shade(false), new FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM));
     root.addView(header, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
     PointF face = ArcPanel.at(this, true, header.avatarDegrees());
     FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
@@ -1336,11 +1348,11 @@ public final class MainActivity extends WatchActivity {
       ArcPanel field = new ArcPanel(this, false, replyId == 0 ? "Message" : "Reply…");
       field.click(() -> compose(replyId, null, ""));
       root.addView(field, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-      float edgeAngle = ArcPanel.BOTTOM_HALF + 24;
+      float edgeAngle = ArcPanel.BOTTOM_HALF + 20;
       PointF plusAt = ArcPanel.at(this, false, -edgeAngle), micAt = ArcPanel.at(this, false, edgeAngle);
-      ImageButton plus = design.icon(R.drawable.plus, "Attachments and stickers", 32, 0xff2c2c31, this::attachments);
+      ImageButton plus = design.icon(R.drawable.plus, "Attachments and stickers", 28, 0xff2c2c31, this::attachments);
       ringed(plus);
-      ImageButton mic = design.icon(R.drawable.mic, "Voice note", 32, 0xff0088ec, () -> voice(replyId));
+      ImageButton mic = design.icon(R.drawable.mic, "Voice note", 28, 0xff0088ec, () -> voice(replyId));
       ringed(mic);
       GradientDrawable blue = new GradientDrawable();
       blue.setShape(GradientDrawable.OVAL);
@@ -1348,10 +1360,10 @@ public final class MainActivity extends WatchActivity {
       blue.setStroke(dp(2), 0xff000000);
       mic.setBackground(blue);
       for (Object[] spec : new Object[][] {{plus, plusAt}, {mic, micAt}}) {
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP | Gravity.START);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP | Gravity.START);
         PointF at = (PointF) spec[1];
-        lp.leftMargin = Math.round(at.x - dp(16));
-        lp.topMargin = Math.round(at.y - dp(16));
+        lp.leftMargin = Math.round(at.x - dp(14));
+        lp.topMargin = Math.round(at.y - dp(14));
         root.addView((View) spec[0], lp);
       }
       if (replyId != 0) {

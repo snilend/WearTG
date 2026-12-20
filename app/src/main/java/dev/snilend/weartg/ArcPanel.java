@@ -19,7 +19,7 @@ import android.view.View;
  */
 final class ArcPanel extends View {
   static final float THICK = 26, GAP = 5;
-  static final float BOTTOM_HALF = 26; // centre-line half sweep, degrees
+  static final float BOTTOM_HALF = 20; // centre-line half sweep, degrees
 
   private final boolean top;
   private float topHalf = 20, avatarAt, textFrom, groupEnd;
@@ -43,7 +43,7 @@ final class ArcPanel extends View {
     band.setStrokeWidth(THICK * unit);
     band.setColor(0xf0242428);
     text.setColor(top ? 0xffffffff : 0xffd0d0d6);
-    text.setTextSize(13 * unit);
+    text.setTextSize((top ? 13 : 12) * unit);
     text.setTypeface(top ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     if (top) fitToTitle();
   }
