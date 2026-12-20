@@ -25,7 +25,6 @@ public final class UpdateActivity extends WatchActivity
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
     p = Updates.prefs(this);
     scroll = new WatchScroll(this);
-    scroll.setFlat(true);
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);

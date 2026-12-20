@@ -1199,7 +1199,6 @@ public final class MainActivity extends WatchActivity {
   private void menu() {
     screen(null, this::home);
     list.setPadding(dp(14), dp(30), dp(14), dp(40));
-    scroll.setFlat(true);
     TextView menuTitle = label("Settings", 18, SKY);
     menuTitle.setTypeface(Typeface.DEFAULT_BOLD);
     menuRow(R.drawable.saved, 0xff2b95e9, "Saved Messages", "Notes to yourself", this::saved);
@@ -1844,7 +1843,6 @@ public final class MainActivity extends WatchActivity {
   private void options() {
     screen(null, this::latest);
     list.setPadding(dp(12), dp(30), dp(12), dp(34));
-    scroll.setFlat(true);
     FrameLayout face = new FrameLayout(this);
     LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(58), dp(58));
     fl.gravity = Gravity.CENTER_HORIZONTAL;
