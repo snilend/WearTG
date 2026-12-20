@@ -6,7 +6,6 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.location.LocationManager;
 import android.media.MediaPlayer;
 import android.os.*;
 import android.text.*;
@@ -788,14 +787,14 @@ public final class MainActivity extends WatchActivity {
     add(
         design.top(
             heading, parent == null, parent == null ? this::menu : this::onBackPressed, search));
-    if (parent == null && td.folders.length() > 0) add(folderStrip(reload));
+    if (parent == null) add(folderStrip(reload));
     TextView status = note("Loading…");
     JSONObject request =
         query.isEmpty()
             ? obj(
                 "getChats",
                 "chat_list",
-                archive
+                archive || (folderId == -1 && forward == null)
                     ? obj("chatListArchive")
                     : folderId != 0 && forward == null
                         ? obj("chatListFolder", "chat_folder_id", folderId)
@@ -857,7 +856,14 @@ public final class MainActivity extends WatchActivity {
     strip.setHorizontalScrollBarEnabled(false);
     LinearLayout tabs = new LinearLayout(this);
     strip.addView(tabs);
-    boolean known = folderId == 0;
+    boolean known = folderId <= 0;
+    TextView archived = folderChip("Archive", folderId == -1, () -> { folderId = -1; reload.run(); });
+    archived.setTextColor(folderId == -1 ? 0xff241a00 : 0xffffc857);
+    GradientDrawable gold = new GradientDrawable();
+    gold.setColor(folderId == -1 ? 0xffffc857 : 0xff3a2f12);
+    gold.setCornerRadius(dp(18));
+    archived.setBackground(gold);
+    tabs.addView(archived);
     tabs.addView(folderChip("All", folderId == 0, () -> { folderId = 0; reload.run(); }));
     for (int i = 0; i < td.folders.length(); i++) {
       JSONObject f = td.folders.optJSONObject(i);
@@ -936,62 +942,6 @@ public final class MainActivity extends WatchActivity {
                 c -> open(c.optLong("id"), "Saved Messages")));
   }
 
-  private void poll(JSONObject message) {
-    JSONObject poll = child(child(message, "content"), "poll");
-    JSONArray answers = poll.optJSONArray("options");
-    screen("Poll", () -> actions(message));
-    note(child(poll, "question").optString("text"));
-    note(
-        (poll.optBoolean("is_anonymous") ? "Anonymous" : "Public vote")
-            + " • "
-            + poll.optInt("total_voter_count")
-            + " votes");
-    if (answers == null) return;
-    Set<Integer> selected = new TreeSet<>();
-    boolean multiple = poll.optBoolean("allows_multiple_answers");
-    boolean closed = poll.optBoolean("is_closed");
-    List<TextView> rows = new ArrayList<>();
-    for (int i = 0; i < answers.length(); i++) {
-      int index = i;
-      JSONObject option = answers.optJSONObject(i);
-      if (option.optBoolean("is_chosen")) selected.add(i);
-      String text = child(option, "text").optString("text");
-      if (poll.optBoolean("can_see_results"))
-        text += " • " + option.optInt("vote_percentage") + "%";
-      TextView row =
-          button(
-              text,
-              () -> {
-                if (closed) return;
-                if (!multiple) selected.clear();
-                if (!selected.add(index)) selected.remove(index);
-                for (int j = 0; j < rows.size(); j++)
-                  rows.get(j).setTextColor(selected.contains(j) ? MINT : Color.WHITE);
-              });
-      rows.add(row);
-      if (selected.contains(i)) row.setTextColor(MINT);
-    }
-    if (closed) note("Voting closed");
-    else
-      primary(
-          "Submit vote",
-          () -> {
-            if (selected.isEmpty()) {
-              toast("Select an option");
-              return;
-            }
-            submit(
-                obj(
-                    "setPollAnswer",
-                    "chat_id",
-                    chat,
-                    "message_id",
-                    message.optLong("id"),
-                    "option_ids",
-                    new JSONArray(selected)));
-          });
-  }
-
   private Map<String, JSONObject> reactions(JSONObject m) {
     Map<String, JSONObject> items = new LinkedHashMap<>();
     JSONArray reactions =
@@ -1049,7 +999,6 @@ public final class MainActivity extends WatchActivity {
           NotifyService.set(this, on);
           menu();
         });
-    button("Archive", () -> chats("", true, 30, null));
     button("Updates", this::updates);
     button(
         "Clear media",
@@ -1111,7 +1060,7 @@ public final class MainActivity extends WatchActivity {
       case "messageDocument":
         return child(c, "document").optString("file_name");
       case "messagePoll":
-        return child(child(c, "poll"), "question").optString("text");
+        return "📊 Poll";
       default:
         String caption = child(c, "caption").optString("text");
         return type(c).replaceFirst("^message", "").replaceAll("([a-z])([A-Z])", "$1 $2")
@@ -1418,77 +1367,62 @@ public final class MainActivity extends WatchActivity {
     button("Message actions", () -> actions(m));
   }
 
-  private void sendLocation() {
-    if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-      requestPermissions(new String[] {android.Manifest.permission.ACCESS_FINE_LOCATION}, 11);
-      toast("Allow location, then tap Location again");
-      return;
-    }
-    LocationManager lm = getSystemService(LocationManager.class);
-    String provider = null;
-    for (String p : new String[] {"fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER})
-      if (lm.getProviders(true).contains(p)) {
-        provider = p;
-        break;
-      }
-    if (provider == null) {
-      toast("Turn on location in watch settings");
-      return;
-    }
-    screen("Location", this::latest);
-    TextView status = note("Finding you…");
-    int token = page;
-    lm.getCurrentLocation(
-        provider,
-        null,
-        getMainExecutor(),
-        fix -> {
-          if (token != page || isDestroyed()) return;
-          if (fix == null) {
-            status.setText("No location fix. Try outdoors or turn on location.");
-            return;
-          }
-          status.setText(String.format(Locale.ROOT, "%.5f, %.5f", fix.getLatitude(), fix.getLongitude()));
-          primary(
-              "Send location",
-              () ->
-                  send(
-                      0,
-                      obj(
-                          "inputMessageLocation",
-                          "location",
-                          obj(
-                              "location",
-                              "latitude",
-                              fix.getLatitude(),
-                              "longitude",
-                              fix.getLongitude(),
-                              "horizontal_accuracy",
-                              (double) fix.getAccuracy()),
-                          "live_period",
-                          0,
-                          "heading",
-                          0,
-                          "proximity_alert_radius",
-                          0)));
-          button("Cancel", this::onBackPressed);
-        });
-  }
-
   private void attachments() {
     screen("Message", this::latest);
     primary("Stickers", () -> stickers(0));
     button("Voice note", () -> voice(0));
-    button("Location", this::sendLocation);
     button("Quick replies", this::quickReplies);
     button("Chat options", this::options);
+  }
+
+  /** Pinned messages drawn like the conversation; tapping one jumps to it in the history. */
+  private void pinned() {
+    screen("Pinned", this::options);
+    TextView status = note("Loading…");
+    call(
+        obj(
+            "searchChatMessages",
+            "chat_id",
+            chat,
+            "query",
+            "",
+            "from_message_id",
+            0,
+            "offset",
+            0,
+            "limit",
+            20,
+            "filter",
+            obj("searchMessagesFilterPinned")),
+        r -> {
+          JSONArray found = r.optJSONArray("messages");
+          if (found == null || found.length() == 0) {
+            status.setText("No pinned messages");
+            return;
+          }
+          status.setVisibility(View.GONE);
+          for (int i = 0; i < found.length(); i++) {
+            JSONObject m = found.optJSONObject(i);
+            if (m == null) continue;
+            View row = messageRow(m);
+            row.setOnClickListener(v -> history(m.optLong("id"), ""));
+            add(row);
+          }
+        });
   }
 
   private void quickReplies() {
     screen("Quick replies", this::options);
     for (String s : new String[] {"On my way", "Yes", "Thanks!", "Can I call later?", "👍"})
-      button(s, () -> compose(0, null, s));
+      button(
+          s,
+          () ->
+              send(
+                  0,
+                  obj(
+                      "inputMessageText",
+                      "text",
+                      obj("formattedText", "text", s, "entities", new JSONArray()))));
   }
 
   private View messageRow(JSONObject m) {
@@ -1726,7 +1660,7 @@ public final class MainActivity extends WatchActivity {
           add(row1);
           add(details);
           add(section("Chat"));
-          chip("Pinned message", Color.WHITE, () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
+          chip("Pinned messages", Color.WHITE, this::pinned);
           chip("Quick replies", Color.WHITE, this::quickReplies);
           chip("Mark as read", Color.WHITE, () -> markRead(c));
           chip("Voice reply", Color.WHITE, () -> voice(0));
@@ -1831,36 +1765,15 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void muteChoice(JSONObject settings, boolean muted) {
-    screen("Mute " + title, this::options);
-    if (muted) {
-      muteFor(settings, 0, "Unmute");
-      return;
+    try {
+      settings.put("use_default_mute_for", false).put("mute_for", muted ? 0 : 366 * 86400);
+      settings.remove("@extra");
+      call(
+          obj("setChatNotificationSettings", "chat_id", chat, "notification_settings", settings),
+          r -> latest());
+    } catch (JSONException ignored) {
+      toast("Unable to change mute");
     }
-    muteFor(settings, 3600, "1 hour");
-    muteFor(settings, 8 * 3600, "8 hours");
-    muteFor(settings, 2 * 86400, "2 days");
-    muteFor(settings, 366 * 86400, "Forever");
-  }
-
-  private void muteFor(JSONObject settings, int seconds, String label) {
-    button(
-        label,
-        () -> {
-          try {
-            settings.put("use_default_mute_for", false).put("mute_for", seconds);
-            settings.remove("@extra");
-            call(
-                obj(
-                    "setChatNotificationSettings",
-                    "chat_id",
-                    chat,
-                    "notification_settings",
-                    settings),
-                r -> latest());
-          } catch (JSONException ignored) {
-            toast("Unable to change mute");
-          }
-        });
   }
 
   private void compose(long reply, JSONObject edit, String draft) {
@@ -1949,7 +1862,7 @@ public final class MainActivity extends WatchActivity {
     JSONObject content = child(m, "content");
     screen(title, this::latest);
     note(describe(m));
-    if (type(content).equals("messagePoll")) button("View poll", () -> poll(m));
+    if (type(content).equals("messagePoll")) note("Open this poll on your phone");
     MediaItem media = MediaItem.from(m);
     if (media != null)
       primary((media.spoiler ? "Reveal " : "Open ") + media.label, () -> showMedia(media));
@@ -2008,13 +1921,13 @@ public final class MainActivity extends WatchActivity {
                                     true)),
                         () -> actions(m)));
           }
-          if (Requests.canDelete(p, false)) deleteChoice(id, false);
           if (Requests.canDelete(p, true)) deleteChoice(id, true);
+          else if (Requests.canDelete(p, false)) deleteChoice(id, false);
         });
   }
 
   private void deleteChoice(long id, boolean all) {
-    String label = all ? "Delete for everyone" : "Delete for me";
+    String label = "Delete";
     tile(
         label,
         RED,

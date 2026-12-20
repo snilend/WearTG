@@ -7,16 +7,16 @@ WearTG is an unofficial, standalone Telegram client for Wear OS 3 and newer (And
 - Turn the crown or swipe vertically to scroll. Use Back or swipe right from the left edge to return one screen at a time.
 - Search chats, open Saved Messages, or use the menu for the archive, sign-out and media cache. The chat list shows the latest message and unread count.
 - Chats open at the newest message. Scroll up to load earlier messages in place. Tap the pill at the top (avatar and name) to open the profile, **Message** to type, or **+** for stickers and quick replies. Tap a text bubble or hold a media preview for message actions.
-- Send text using the system keyboard or its dictation feature. Enter on the keyboard sends the message. Choose an editable quick reply, reply to a message, edit plain text, forward, react, pin or vote in polls. Some actions depend on Telegram permissions.
-- **Delete for me** and **Delete for everyone** use separate TDLib permissions and require confirmation. Telegram may offer just one choice or neither.
+- Send text using the system keyboard or its dictation feature. Enter on the keyboard sends the message. Send a quick reply with one tap, reply to a message, edit plain text, forward, react, pin or vote in polls. Some actions depend on Telegram permissions.
+- **Delete** removes a message for everyone when Telegram allows it, otherwise for you only, after confirmation.
 - Pick stickers from a grid with Recent, Favorites and installed-pack tabs. Tap a sticker to send it immediately. Animated stickers use a static thumbnail when available.
 - Tap photos to open them. Double-tap, pinch or use rotary input to zoom. Tap a video or voice message to play it. Drag the timeline, skip ten seconds in either direction or use rotary input for five-second steps.
 - Choose **+ → Voice note** to record up to 60 seconds. Grant microphone permission if prompted, tap Record, stop and review, then send or discard. Leaving the recording screen stops and discards the recording.
 - The profile is split into blocks: avatar, name and status; round Search, Mute and Pin buttons; an Info section (username, phone, bio); a Chat section (pinned message, quick replies, mark as read, voice reply); and a separate Delete or Leave row.
 - On round screens rows narrow and fade towards the top and bottom of the circle; the whole UI is drawn at 80% size to match the official apps.
-- Use chat options for message search, pinned messages, pinning chats, muting for 1 hour, 8 hours, 2 days or forever, and deleting or leaving a chat.
-- Swipe the folder tabs at the top of the chat list to switch between All chats and your Telegram folders. **Menu → Contacts** opens your contact list.
-- Share a location from **+ → Location** (asks for the location permission once). Location messages show a map preview; tap it for coordinates.
+- Use chat options for message search, pinned messages, pinning chats, muting or unmuting, and deleting or leaving a chat.
+- Swipe the tabs at the top of the chat list: the gold Archive tab comes first, then All chats and your Telegram folders. Polls show as a Poll label; open them on the phone. **Menu → Contacts** opens your contact list.
+- Location messages show a map preview; tap it for coordinates.
 - Reply to any message by text or with **Voice reply**.
 - **Menu → Notifications** (off by default) shows new messages as notifications with a Reply action. A watch has no push service, so this keeps WearTG running in the background and uses more battery.
 
