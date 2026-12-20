@@ -188,9 +188,9 @@ public final class WatchScroll extends ScrollView {
         float outer = Math.min(.99f, (distance + v.getHeight() * .5f) / radius);
         float fit = (2 * radius * (float) Math.sqrt(1 - outer * outer) - 6 * density)
             / Math.max(1, v.getWidth());
-        float soft = 1 - (gentle ? .5f : .8f) * (1 - Math.max(gentle ? .86f : .6f, Math.min(1, fit)));
+        float soft = 1 - (gentle ? .4f : .55f) * (1 - Math.max(gentle ? .92f : .8f, Math.min(1, fit)));
         scale = Math.min(scale, soft);
-        float fade = clamp((outer - (gentle ? .94f : .86f)) / (gentle ? .06f : .13f));
+        float fade = clamp((outer - (gentle ? .96f : .92f)) / (gentle ? .04f : .07f));
         alpha = 1 - fade * fade * (3 - 2 * fade);
       }
       v.setAlpha(alpha);

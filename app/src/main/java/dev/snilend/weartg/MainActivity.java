@@ -987,7 +987,6 @@ public final class MainActivity extends WatchActivity {
   private void menu() {
     screen("Menu", this::home);
     button("Saved Messages", this::saved);
-    button("Contacts", this::contacts);
     button(
         "Notifications: " + (NotifyService.enabled(this) ? "On" : "Off"),
         () -> {
@@ -1000,29 +999,6 @@ public final class MainActivity extends WatchActivity {
           menu();
         });
     button("Updates", this::updates);
-    button(
-        "Clear media",
-        () ->
-            confirm(
-                "Remove cached media from this watch?",
-                "Clear cache",
-                () ->
-                    call(
-                        obj(
-                            "optimizeStorage",
-                            "size",
-                            0,
-                            "ttl",
-                            0,
-                            "count",
-                            0,
-                            "immunity_delay",
-                            0),
-                        r -> {
-                          toast("Cache cleared");
-                          onBackPressed();
-                        }),
-                this::menu));
     button(
         "Sign out",
         () ->
@@ -1630,65 +1606,40 @@ public final class MainActivity extends WatchActivity {
           row1.setPadding(0, dp(6), 0, dp(4));
           row1.addView(
               actionCell(
-                  R.drawable.search,
-                  "Search",
-                  0xff2a2a2e,
-                  () -> form("Search", "Words", "", 1, "Find", q -> history(0, q), this::options)));
-          row1.addView(
-              actionCell(
                   R.drawable.bell,
                   muted ? "Unmute" : "Mute",
                   muted ? 0xff189af7 : 0xff2a2a2e,
                   () -> muteChoice(settings, muted)));
-          if (list0 != null)
-            row1.addView(
-                actionCell(
-                    R.drawable.pin,
-                    pin0 ? "Unpin" : "Pin",
-                    pin0 ? 0xff189af7 : 0xff2a2a2e,
-                    () ->
-                        call(
-                            obj(
-                                "toggleChatIsPinned",
-                                "chat_id",
-                                chat,
-                                "chat_list",
-                                list0,
-                                "is_pinned",
-                                !pin0),
-                            r -> latest())));
+          row1.addView(actionCell(R.drawable.pin, "Pinned", 0xff2a2a2e, this::pinned));
+          String verb = group ? "Leave" : "Delete";
+          row1.addView(
+              actionCell(
+                  R.drawable.trash,
+                  verb,
+                  0xff4a2430,
+                  () ->
+                      confirm(
+                          (group ? "Leave " : "Delete chat with ") + title + "?",
+                          verb + " chat",
+                          () ->
+                              call(
+                                  group
+                                      ? obj("leaveChat", "chat_id", chat)
+                                      : obj(
+                                          "deleteChatHistory",
+                                          "chat_id",
+                                          chat,
+                                          "remove_from_chat_list",
+                                          true,
+                                          "revoke",
+                                          false),
+                                  r -> {
+                                    chat = 0;
+                                    home();
+                                  }),
+                          this::options)));
           add(row1);
           add(details);
-          add(section("Chat"));
-          chip("Pinned messages", Color.WHITE, this::pinned);
-          chip("Quick replies", Color.WHITE, this::quickReplies);
-          chip("Mark as read", Color.WHITE, () -> markRead(c));
-          chip("Voice reply", Color.WHITE, () -> voice(0));
-          String verb = group ? "Leave group" : "Delete chat";
-          chip(
-              verb,
-              0xffff6b6b,
-              () ->
-                  confirm(
-                      (group ? "Leave " : "Delete chat with ") + title + "?",
-                      verb,
-                      () ->
-                          call(
-                              group
-                                  ? obj("leaveChat", "chat_id", chat)
-                                  : obj(
-                                      "deleteChatHistory",
-                                      "chat_id",
-                                      chat,
-                                      "remove_from_chat_list",
-                                      true,
-                                      "revoke",
-                                      false),
-                              r -> {
-                                chat = 0;
-                                home();
-                              }),
-                      this::options));
         });
   }
 
@@ -1870,7 +1821,6 @@ public final class MainActivity extends WatchActivity {
         obj("getMessageProperties", "chat_id", chat, "message_id", id),
         p -> {
           if (p.optBoolean("can_be_replied")) {
-            button("Reply", () -> compose(id, null, ""));
             button("Voice reply", () -> voice(id));
           }
           if (p.optBoolean("can_be_edited") && type(content).equals("messageText"))
@@ -1899,7 +1849,6 @@ public final class MainActivity extends WatchActivity {
                                 returnToSource();
                               }));
                 });
-          button("React", () -> react(m));
           if (p.optBoolean("can_be_pinned")) {
             boolean pinned = m.optBoolean("is_pinned");
             String action = pinned ? "Unpin message" : "Pin message";
