@@ -35,6 +35,7 @@ public final class MainActivity extends WatchActivity {
   private int page;
   private long chat;
   private String title;
+  private long selfId;
   private boolean ready, foreground;
   private MediaPlayer player;
   private final Handler ui = new Handler(Looper.getMainLooper());
@@ -51,6 +52,16 @@ public final class MainActivity extends WatchActivity {
     vault = new Vault(this);
     Updates.schedule(this, false);
     screen("WearTG", null);
+  }
+
+  /** Official-like proportions: render the whole UI (text and modules) slightly smaller. */
+  @Override
+  protected void attachBaseContext(android.content.Context base) {
+    android.content.res.Configuration c =
+        new android.content.res.Configuration(base.getResources().getConfiguration());
+    c.densityDpi = Math.round(c.densityDpi * .8f);
+    c.fontScale = 1f;
+    super.attachBaseContext(base.createConfigurationContext(c));
   }
 
   @Override
@@ -143,10 +154,11 @@ public final class MainActivity extends WatchActivity {
       title = name;
       liveThread = thread;
       list.setVisibility(View.VISIBLE);
-      setContentView(scroll);
+      setContentView(contentOf(scroll));
       scroll.scrollTo(0, y);
       scroll.post(() -> container.scrollTo(0, y));
       transition(scroll, -1);
+      if (thread) flushPending();
     }
   }
 
@@ -280,6 +292,13 @@ public final class MainActivity extends WatchActivity {
     }
   }
 
+  private static View contentOf(View scroll) {
+    Object parent = scroll.getParent();
+    return parent instanceof View && "wt-root".equals(((View) parent).getTag())
+        ? (View) parent
+        : scroll;
+  }
+
   private void add(View v) {
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.bottomMargin = dp(4);
@@ -335,48 +354,43 @@ public final class MainActivity extends WatchActivity {
     tile(yes, RED, 0xff402028, action);
   }
 
-  private void form(
-      String heading,
-      String hint,
-      String value,
-      int kind,
-      String submit,
-      Consumer<String> done,
-      Runnable cancel) {
-    screen(heading, cancel);
+
+  /** Rounded text field shared by every input screen. */
+  private EditText inputField(String hint, String value, int kind, boolean sending) {
     EditText field = new EditText(this);
     field.setHint(hint);
     field.setTextColor(Color.WHITE);
     field.setHintTextColor(MUTED);
-    field.setTextSize(15);
-    field.setGravity(Gravity.CENTER);
-    // Enter submits the form: a multi-line input type would make Enter insert a newline instead.
+    field.setTextSize(16);
+    field.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+    // Enter submits: a multi-line input type would make Enter insert a newline instead.
     field.setInputType(kind & ~InputType.TYPE_TEXT_FLAG_MULTI_LINE);
     field.setHorizontallyScrolling(false);
     field.setMaxLines(4);
     field.setSaveEnabled(false);
-    field.setMinHeight(dp(48));
+    field.setMinHeight(dp(52));
+    field.setPadding(dp(18), dp(10), dp(18), dp(10));
+    GradientDrawable shape = new GradientDrawable();
+    shape.setColor(0xff2a2a2e);
+    shape.setCornerRadius(dp(26));
+    field.setBackground(shape);
     field.setFilterTouchesWhenObscured(true);
     field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-    boolean sending = submit.equals("Send") || submit.equals("Save");
     field.setImeOptions(
         (sending ? EditorInfo.IME_ACTION_SEND : EditorInfo.IME_ACTION_DONE)
             | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
     field.setText(value);
     field.setSelection(value.length());
-    add(field);
-    Runnable go =
-        () -> {
-          String input = field.getText().toString();
-          if (input.trim().isEmpty()) {
-            toast("Enter a value");
-            return;
-          }
-          getSystemService(InputMethodManager.class)
-              .hideSoftInputFromWindow(field.getWindowToken(), 0);
-          done.accept(input);
-        };
-    // Enter on the soft or a hardware keyboard acts as the submit button.
+    return field;
+  }
+
+  private ImageButton round(int icon, String description, int background, Runnable action) {
+    ImageButton b = design.icon(icon, description, 46, background, action);
+    b.setPadding(dp(12), dp(12), dp(12), dp(12));
+    return b;
+  }
+
+  private TextView submitOnEnter(EditText field, Runnable go) {
     field.setOnEditorActionListener(
         (v, action, event) -> {
           boolean enter =
@@ -392,6 +406,32 @@ public final class MainActivity extends WatchActivity {
           go.run();
           return true;
         });
+    return null;
+  }
+
+  private void form(
+      String heading,
+      String hint,
+      String value,
+      int kind,
+      String submit,
+      Consumer<String> done,
+      Runnable cancel) {
+    screen(heading, cancel);
+    EditText field = inputField(hint, value, kind, submit.equals("Send") || submit.equals("Save"));
+    add(field);
+    Runnable go =
+        () -> {
+          String input = field.getText().toString();
+          if (input.trim().isEmpty()) {
+            toast("Enter a value");
+            return;
+          }
+          getSystemService(InputMethodManager.class)
+              .hideSoftInputFromWindow(field.getWindowToken(), 0);
+          done.accept(input);
+        };
+    submitOnEnter(field, go); // Enter on the soft or a hardware keyboard acts as the button
     primary(submit, go);
   }
 
@@ -436,6 +476,7 @@ public final class MainActivity extends WatchActivity {
       }
     }
     if (kind.equals("updateMessageSendFailed")) toast("Message failed to send");
+    if (chat != 0 && applyInPlace(kind, event)) return;
     if (kind.matches(
         "update(NewMessage|MessageSendSucceeded|MessageSendFailed|DeleteMessages|MessageContent|ChatLastMessage|ChatReadInbox|ChatTitle|ChatPhoto)")) {
       long id = event.optLong("chat_id", child(event, "message").optLong("chat_id"));
@@ -444,6 +485,76 @@ public final class MainActivity extends WatchActivity {
         ui.postDelayed(changed, 450);
       }
     }
+  }
+
+
+  /**
+   * Applies message updates to the open conversation without rebuilding it. Rebuilding every row
+   * on each send or incoming message is what made a small watch stutter.
+   */
+  private boolean applyInPlace(String kind, JSONObject event) {
+    if (composerView == null || !(composerView.getParent() instanceof ViewGroup)) return false;
+    switch (kind) {
+      case "updateNewMessage":
+        {
+          JSONObject m = child(event, "message");
+          if (m.optLong("chat_id") != chat) return false;
+          if (rows.containsKey(m.optLong("id"))) return true;
+          if (liveThread) appendRow(m);
+          else pendingRows.add(m);
+          return true;
+        }
+      case "updateMessageSendSucceeded":
+        {
+          JSONObject m = child(event, "message");
+          if (m.optLong("chat_id") != chat) return false;
+          swapRow(event.optLong("old_message_id"), m);
+          return true;
+        }
+      case "updateMessageSendFailed":
+        {
+          JSONObject m = child(event, "message");
+          if (m.optLong("chat_id") != chat) return false;
+          swapRow(m.optLong("id"), m);
+          return true;
+        }
+      default:
+        return false;
+    }
+  }
+
+  private void appendRow(JSONObject m) {
+    ViewGroup host = (ViewGroup) composerView.getParent();
+    boolean stick = atBottom() || m.optBoolean("is_outgoing");
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.bottomMargin = dp(4);
+    host.addView(messageRow(m), host.indexOfChild(composerView), lp);
+    if (stick) scroll.post(() -> scroll.scrollTo(0, scroll.getChildAt(0).getHeight()));
+  }
+
+  private void swapRow(long oldId, JSONObject m) {
+    View old = rows.remove(oldId);
+    if (old == null || !(old.getParent() instanceof ViewGroup)) return;
+    ViewGroup host = (ViewGroup) old.getParent();
+    int at = host.indexOfChild(old);
+    host.removeViewAt(at);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.bottomMargin = dp(4);
+    host.addView(messageRow(m), at, lp);
+  }
+
+  private void flushPending() {
+    if (composerView == null || pendingRows.isEmpty()) return;
+    List<JSONObject> queued = new ArrayList<>(pendingRows);
+    pendingRows.clear();
+    for (JSONObject m : queued) if (!rows.containsKey(m.optLong("id"))) appendRow(m);
+    scroll.post(() -> scroll.scrollTo(0, scroll.getChildAt(0).getHeight()));
+  }
+
+  private boolean threadBelow() {
+    return !historyStack.isEmpty()
+        && historyStack.peek().thread
+        && historyStack.peek().id == chat;
   }
 
   private void reset() {
@@ -616,6 +727,7 @@ public final class MainActivity extends WatchActivity {
         break;
       case "authorizationStateReady":
         ready = true;
+        td.send(obj("getMe"), me -> selfId = me.optLong("id"));
         NotifyService.sync(this);
         home();
         return;
@@ -647,6 +759,11 @@ public final class MainActivity extends WatchActivity {
   }
 
   private int folderId;
+  private final Map<Long, JSONObject> users = new HashMap<>();
+  /** Rows of the live conversation by message id, for in-place updates without a rebuild. */
+  private final Map<Long, View> rows = new HashMap<>();
+  private final List<JSONObject> pendingRows = new ArrayList<>();
+  private LinearLayout composerView;
 
   private void home() {
     chats("", false, 30, null);
@@ -1011,7 +1128,7 @@ public final class MainActivity extends WatchActivity {
   private void open(long id, String name) {
     screen(null, this::home);
     chat = id;
-    title = name;
+    title = id == selfId && selfId != 0 ? "Saved Messages" : name;
     td.send(obj("openChat", "chat_id", chat), r -> {});
     renderHistory(0, "");
   }
@@ -1046,21 +1163,33 @@ public final class MainActivity extends WatchActivity {
   private void renderHistory(long before, String query) {
     boolean live = before == 0 && query.isEmpty();
     liveThread = live;
-    list.setPadding(dp(12), dp(20), dp(12), dp(22));
     LinearLayout header = design.line(false);
-    header.setPadding(dp(12), 0, dp(12), 0);
-    header.addView(
-        design.icon(R.drawable.back, "Back", 32, PANEL, this::onBackPressed), dp(32), dp(32));
-    TextView h = design.text(title, 14, Color.WHITE, true);
-    h.setGravity(Gravity.CENTER);
-    h.setOnClickListener(v -> options());
-    header.addView(h, design.stretch());
+    header.setPadding(dp(4), dp(4), dp(12), dp(4));
+    header.setBackground(design.shape(0xb3141416, 20));
     FrameLayout head = new FrameLayout(this);
-    head.addView(design.avatar(title, chat, null, 32), dp(32), dp(32));
-    head.setOnClickListener(v -> options());
-    head.setContentDescription("Chat options");
-    header.addView(head, dp(32), dp(32));
-    add(header);
+    head.addView(design.avatar(title, chat, null, 26), dp(26), dp(26));
+    header.addView(head, dp(26), dp(26));
+    TextView h = design.text(title, 12, Color.WHITE, true);
+    h.setMaxLines(1);
+    h.setMaxWidth(dp(88));
+    h.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    h.setPadding(dp(7), 0, 0, 0);
+    header.addView(h, new LinearLayout.LayoutParams(-2, -2));
+    header.setOnClickListener(v -> options());
+    header.setContentDescription("Chat profile");
+    // Translucent panel pinned above the scrolling conversation.
+    list.setPadding(dp(8), dp(42), dp(8), dp(22));
+    scroll.setGentle(true);
+    android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
+    FrameLayout root = new FrameLayout(this);
+    holder.removeView(scroll);
+    root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    bar.topMargin = dp(getResources().getConfiguration().isScreenRound() ? 8 : 4);
+    
+    root.addView(header, bar);
+    root.setTag("wt-root");
+    setContentView(root);
     long target = chat;
     ChatUI style = design;
     String name = title;
@@ -1069,27 +1198,23 @@ public final class MainActivity extends WatchActivity {
         info -> {
           if (isDestroyed() || !ready || style != design) return;
           head.removeAllViews();
-          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 32), dp(32), dp(32));
+          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 26), dp(26), dp(26));
         });
     TextView status = note("Loading…");
-    call(
-        obj(
-            query.isEmpty() ? "getChatHistory" : "searchChatMessages",
-            "chat_id",
-            chat,
-            "query",
-            query,
-            "from_message_id",
-            before,
-            "limit",
-            25,
-            "offset",
-            0,
-            "only_local",
-            false),
+    pendingRows.clear();
+    rows.clear();
+    composerView = null;
+    boolean[] network = {!live};
+    Runnable[] fetch = new Runnable[1];
+    Consumer<JSONObject> handler =
         result -> {
           JSONArray messages = result.optJSONArray("messages");
           int count = messages == null ? 0 : messages.length();
+          if (live && !network[0] && count < 6) {
+            network[0] = true; // little cached: ask the server, otherwise show instantly
+            fetch[0].run();
+            return;
+          }
           if (count == 0) status.setText("No messages");
           else status.setVisibility(View.GONE);
           for (int i = count - 1; i >= 0; i--) {
@@ -1099,8 +1224,9 @@ public final class MainActivity extends WatchActivity {
           if (live) {
             LinearLayout composer =
                 design.composer(this::attachments, () -> compose(0, null, ""), () -> voice(0));
-            composer.setPadding(dp(9), dp(3), dp(9), 0);
+            composer.setPadding(dp(22), dp(3), dp(22), 0);
             add(composer);
+            composerView = composer;
           } else button("Latest", this::latest);
           WatchScroll current = scroll;
           current
@@ -1125,7 +1251,26 @@ public final class MainActivity extends WatchActivity {
                       return true;
                     }
                   });
-        });
+        };
+    fetch[0] =
+        () ->
+            call(
+                obj(
+                    query.isEmpty() ? "getChatHistory" : "searchChatMessages",
+                    "chat_id",
+                    chat,
+                    "query",
+                    query,
+                    "from_message_id",
+                    before,
+                    "limit",
+                    12,
+                    "offset",
+                    0,
+                    "only_local",
+                    !network[0]),
+                handler);
+    fetch[0].run();
     if (live)
       refresh =
           () -> {
@@ -1164,7 +1309,7 @@ public final class MainActivity extends WatchActivity {
               "offset",
               0,
               "limit",
-              25,
+              15,
               "only_local",
               false),
           result -> {
@@ -1365,8 +1510,7 @@ public final class MainActivity extends WatchActivity {
       design.gap(wrap, 4);
       TextView author = design.text("…", 11, ChatUI.ACCENT, true);
       bubble.addView(author, -1, -2);
-      td.send(
-          obj("getUser", "user_id", uid),
+      Consumer<JSONObject> show =
           u -> {
             if (isDestroyed() || design != style || !ready) return;
             String s = u.optString("first_name");
@@ -1374,7 +1518,16 @@ public final class MainActivity extends WatchActivity {
             author.setText(s);
             face.addView(
                 style.avatar(s, uid, u.optJSONObject("profile_photo"), 23), dp(23), dp(23));
-          });
+          };
+      JSONObject known = users.get(uid);
+      if (known != null) show.accept(known);
+      else
+        td.send(
+            obj("getUser", "user_id", uid),
+            u -> {
+              if (!type(u).equals("error")) users.put(uid, u);
+              show.accept(u);
+            });
     } else if (!out) {
       TextView channel = design.text(title, 11, ChatUI.ACCENT, true);
       bubble.addView(channel, -1, -2);
@@ -1402,7 +1555,7 @@ public final class MainActivity extends WatchActivity {
       map.setBackground(design.shape(0xff121b26, 13));
       map.setClipToOutline(true);
       map.setContentDescription("Map preview");
-      bubble.addView(map, dp(out ? 132 : 122), dp(84));
+      bubble.addView(map, dp(out ? 168 : 150), dp(100));
       loadMap(map, where, 132, 84);
       map.setOnClickListener(v -> locationScreen(m));
       map.setOnLongClickListener(v -> bubble.performLongClick());
@@ -1412,7 +1565,8 @@ public final class MainActivity extends WatchActivity {
       TextView text = design.text(body, 15, Color.WHITE, false);
       text.setSingleLine(false);
       text.setMaxLines(12);
-      text.setMaxWidth(dp(out ? 132 : 115));
+      text.setMaxWidth(dp(out ? 168 : 150));
+      text.setMinWidth(dp(56));
       text.setPadding(0, dp(2), 0, dp(2));
       bubble.addView(text, -2, -2);
     }
@@ -1435,95 +1589,208 @@ public final class MainActivity extends WatchActivity {
         });
     int width = media != null ? dp(out ? 146 : 138) : ViewGroup.LayoutParams.WRAP_CONTENT;
     wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
+    rows.put(m.optLong("id"), wrap);
     return wrap;
   }
 
+  private static String presence(JSONObject user, ChatUI ui) {
+    JSONObject st = child(user, "status");
+    switch (type(st)) {
+      case "userStatusOnline":
+        return "online";
+      case "userStatusOffline":
+        return "last seen " + ui.time(st.optLong("was_online"));
+      case "userStatusRecently":
+        return "last seen recently";
+      case "userStatusLastWeek":
+        return "last seen within a week";
+      case "userStatusLastMonth":
+        return "last seen within a month";
+      default:
+        return "";
+    }
+  }
+
+  private View actionCell(int icon, String caption, int background, Runnable run) {
+    LinearLayout cell = design.line(true);
+    cell.setGravity(Gravity.CENTER_HORIZONTAL);
+    cell.addView(round(icon, caption, background, run), dp(46), dp(46));
+    TextView t = design.text(caption, 10, MUTED, false);
+    t.setGravity(Gravity.CENTER);
+    t.setPadding(0, dp(3), 0, 0);
+    cell.addView(t, -1, -2);
+    cell.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    return cell;
+  }
+
+  /** Profile: avatar, name and status, then round action buttons (not a list of text rows). */
   private void options() {
-    screen(title, this::latest);
-    button(
-        "Search messages",
-        () -> form("Search", "Words", "", 1, "Find", q -> history(0, q), this::options));
-    button("Voice note", () -> voice(0));
-    button(
-        "Pinned message", () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
-    button("Quick replies", this::quickReplies);
-    button(
-        "Mark as read",
-        () ->
-            call(
-                obj("getChat", "chat_id", chat),
-                c -> {
-                  long last = child(c, "last_message").optLong("id");
-                  if (last != 0)
-                    call(
-                        obj(
-                            "viewMessages",
-                            "chat_id",
-                            chat,
-                            "message_ids",
-                            new JSONArray().put(last),
-                            "source",
-                            obj("messageSourceChatHistory"),
-                            "force_read",
-                            true),
-                        r -> latest());
-                }));
+    screen(null, this::latest);
+    list.setPadding(dp(14), dp(12), dp(14), dp(34));
+    FrameLayout face = new FrameLayout(this);
+    LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(48), dp(48));
+    fl.gravity = Gravity.CENTER_HORIZONTAL;
+    fl.bottomMargin = dp(2);
+    list.addView(face, fl);
+    face.addView(design.avatar(title, chat, null, 48), dp(48), dp(48));
+    TextView name = label(title, 15, Color.WHITE);
+    name.setTypeface(Typeface.DEFAULT_BOLD);
+    name.setMaxLines(2);
+    TextView sub = note("");
+    sub.setVisibility(View.GONE);
+    LinearLayout body = design.line(true), details = design.line(true);
+    add(body);
+    ChatUI style = design;
     call(
         obj("getChat", "chat_id", chat),
         c -> {
+          if (design != style) return;
+          face.removeAllViews();
+          face.addView(style.avatar(title, chat, c.optJSONObject("photo"), 48), dp(48), dp(48));
+          JSONObject kind = child(c, "type");
+          boolean direct = type(kind).matches("chatType(Private|Secret)");
+          boolean group = type(kind).matches("chatType(BasicGroup|Supergroup)");
+          if (direct) {
+            long uid = kind.optLong("user_id");
+            td.send(
+                obj("getUser", "user_id", uid),
+                u -> {
+                  if (design != style || type(u).equals("error")) return;
+                  String who = presence(u, style);
+                  if (u.optBoolean("is_bot")) who = "bot";
+                  if (!who.isEmpty()) {
+                    sub.setText(who);
+                    sub.setVisibility(View.VISIBLE);
+                  }
+                  JSONArray names = child(u, "usernames").optJSONArray("active_usernames");
+                  if (names != null && names.length() > 0) info(details, "@" + names.optString(0));
+                  if (!u.optString("phone_number").isEmpty())
+                    info(details, "+" + u.optString("phone_number"));
+                });
+            td.send(
+                obj("getUserFullInfo", "user_id", uid),
+                f -> {
+                  String bio = child(child(f, "bio"), "text").optString("text");
+                  if (design == style && !bio.isEmpty()) info(details, bio);
+                });
+          } else {
+            sub.setText(kind.optBoolean("is_channel") ? "Channel" : group ? "Group" : "Chat");
+            sub.setVisibility(View.VISIBLE);
+          }
           JSONObject settings = child(c, "notification_settings");
           boolean muted = settings.optInt("mute_for") > 0;
-          button(muted ? "Unmute" : "Mute…", () -> muteChoice(settings, muted));
+          JSONObject where = null;
+          boolean pinned = false;
           JSONArray positions = c.optJSONArray("positions");
           for (int i = 0; positions != null && i < positions.length(); i++) {
             JSONObject pos = positions.optJSONObject(i);
-            JSONObject where = child(pos, "list");
-            if (!type(where).matches("chatList(Main|Archive)")) continue;
-            boolean pinned = pos.optBoolean("is_pinned");
-            button(
-                pinned ? "Unpin chat" : "Pin chat",
-                () ->
-                    call(
-                        obj(
-                            "toggleChatIsPinned",
-                            "chat_id",
-                            chat,
-                            "chat_list",
-                            where,
-                            "is_pinned",
-                            !pinned),
-                        r -> latest()));
+            if (!type(child(pos, "list")).matches("chatList(Main|Archive)")) continue;
+            where = child(pos, "list");
+            pinned = pos.optBoolean("is_pinned");
             break;
           }
-          String kind = type(child(c, "type"));
-          boolean group = kind.equals("chatTypeBasicGroup") || kind.equals("chatTypeSupergroup");
-          String verb = group ? "Leave chat" : "Delete chat";
-          tile(
-              verb,
-              RED,
-              0xff361e27,
-              () ->
-                  confirm(
-                      (group ? "Leave " : "Delete chat with ") + title + "?",
-                      verb,
-                      () ->
-                          call(
-                              group
-                                  ? obj("leaveChat", "chat_id", chat)
-                                  : obj(
-                                      "deleteChatHistory",
-                                      "chat_id",
-                                      chat,
-                                      "remove_from_chat_list",
-                                      true,
-                                      "revoke",
-                                      false),
-                              r -> {
-                                chat = 0;
-                                home();
-                              }),
-                      this::options));
+          JSONObject list0 = where;
+          boolean pin0 = pinned;
+          LinearLayout row1 = design.line(false), row2 = design.line(false);
+          row1.setPadding(0, dp(8), 0, dp(6));
+          row1.addView(
+              actionCell(
+                  R.drawable.search,
+                  "Search",
+                  0xff2a2a2e,
+                  () -> form("Search", "Words", "", 1, "Find", q -> history(0, q), this::options)));
+          row1.addView(
+              actionCell(
+                  R.drawable.bell,
+                  muted ? "Unmute" : "Mute",
+                  muted ? 0xff189af7 : 0xff2a2a2e,
+                  () -> muteChoice(settings, muted)));
+          if (list0 != null)
+            row1.addView(
+                actionCell(
+                    R.drawable.pin,
+                    pin0 ? "Unpin" : "Pin",
+                    pin0 ? 0xff189af7 : 0xff2a2a2e,
+                    () ->
+                        call(
+                            obj(
+                                "toggleChatIsPinned",
+                                "chat_id",
+                                chat,
+                                "chat_list",
+                                list0,
+                                "is_pinned",
+                                !pin0),
+                            r -> latest())));
+          row2.addView(actionCell(R.drawable.check, "Read", 0xff2a2a2e, () -> markRead(c)));
+          row2.addView(actionCell(R.drawable.mic, "Voice", 0xff2a2a2e, () -> voice(0)));
+          String verb = group ? "Leave" : "Delete";
+          row2.addView(
+              actionCell(
+                  R.drawable.trash,
+                  verb,
+                  0xff4a2430,
+                  () ->
+                      confirm(
+                          (group ? "Leave " : "Delete chat with ") + title + "?",
+                          verb + " chat",
+                          () ->
+                              call(
+                                  group
+                                      ? obj("leaveChat", "chat_id", chat)
+                                      : obj(
+                                          "deleteChatHistory",
+                                          "chat_id",
+                                          chat,
+                                          "remove_from_chat_list",
+                                          true,
+                                          "revoke",
+                                          false),
+                                  r -> {
+                                    chat = 0;
+                                    home();
+                                  }),
+                          this::options)));
+          body.addView(row1, -1, -2);
+          body.addView(row2, -1, -2);
+          body.addView(details, -1, -2);
+          TextView more = button("Pinned message", () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
+          list.removeView(more);
+          body.addView(more, new LinearLayout.LayoutParams(-1, -2));
+          TextView quick = button("Quick replies", this::quickReplies);
+          list.removeView(quick);
+          body.addView(quick, new LinearLayout.LayoutParams(-1, -2));
         });
+  }
+
+  private void info(LinearLayout into, String line) {
+    TextView t = new TextView(this);
+    t.setText(line);
+    t.setTextSize(13);
+    t.setTextColor(Color.WHITE);
+    t.setGravity(Gravity.CENTER);
+    t.setPadding(dp(8), dp(3), dp(8), dp(3));
+    into.addView(t, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  private void markRead(JSONObject c) {
+    long last = child(c, "last_message").optLong("id");
+    if (last == 0) {
+      latest();
+      return;
+    }
+    call(
+        obj(
+            "viewMessages",
+            "chat_id",
+            chat,
+            "message_ids",
+            new JSONArray().put(last),
+            "source",
+            obj("messageSourceChatHistory"),
+            "force_read",
+            true),
+        r -> latest());
   }
 
   private void muteChoice(JSONObject settings, boolean muted) {
@@ -1560,15 +1827,23 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void compose(long reply, JSONObject edit, String draft) {
-    form(
-        edit != null ? "Edit" : reply != 0 ? "Reply" : title,
-        "Message",
-        draft,
-        InputType.TYPE_CLASS_TEXT
-            | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            | InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-        edit != null ? "Save" : "Send",
-        s -> {
+    screen(edit != null ? "Edit" : reply != 0 ? "Reply" : title, this::latest);
+    EditText field =
+        inputField(
+            "Message",
+            draft,
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+            true);
+    add(field);
+    Runnable go =
+        () -> {
+          String s = field.getText().toString();
+          if (s.trim().isEmpty()) {
+            toast("Type a message");
+            return;
+          }
+          getSystemService(InputMethodManager.class)
+              .hideSoftInputFromWindow(field.getWindowToken(), 0);
           JSONObject text =
               obj(
                   "inputMessageText",
@@ -1585,16 +1860,33 @@ public final class MainActivity extends WatchActivity {
                     "input_message_content",
                     text));
           else send(reply, text);
-        },
-        this::latest);
-    if (edit == null) button("Stickers", () -> stickers(reply));
+        };
+    submitOnEnter(field, go);
+    LinearLayout bar = design.line(false);
+    bar.setGravity(Gravity.CENTER);
+    bar.setPadding(0, dp(6), 0, 0);
+    if (edit == null) {
+      bar.addView(round(R.drawable.sticker, "Stickers", 0xff2a2a2e, () -> stickers(reply)), dp(46), dp(46));
+      design.gap(bar, 8);
+      bar.addView(round(R.drawable.mic, "Voice note", 0xff2a2a2e, () -> voice(reply)), dp(46), dp(46));
+      design.gap(bar, 8);
+    }
+    bar.addView(
+        round(edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, go),
+        dp(46),
+        dp(46));
+    add(bar);
   }
 
   private void send(long reply, JSONObject content) {
-    submit(Requests.send(chat, reply, content));
+    submit(Requests.send(chat, reply, content), true);
   }
 
   private void submit(JSONObject request) {
+    submit(request, false);
+  }
+
+  private void submit(JSONObject request, boolean sending) {
     View current = list;
     current.setVisibility(View.GONE);
     TextView working = new TextView(this);
@@ -1607,9 +1899,10 @@ public final class MainActivity extends WatchActivity {
         request,
         r -> {
           if (token != page || isDestroyed()) return;
-          setContentView(scroll);
+          setContentView(contentOf(scroll));
           current.setVisibility(View.VISIBLE);
           if (type(r).equals("error")) toast("Check chat before retrying • " + r.optInt("code"));
+          else if (sending && threadBelow()) historyStack.pop().restore();
           else latest();
         });
   }
@@ -1838,7 +2131,8 @@ public final class MainActivity extends WatchActivity {
     }
     if (end < stickers.length()) {
       TextView more = button("More stickers", () -> {});
-      grid.addView(more);
+      list.removeView(more); // button() already attached it to the page; it belongs in the grid
+      grid.addView(more, new LinearLayout.LayoutParams(-1, -2));
       more.setOnClickListener(
           v -> {
             grid.removeView(more);

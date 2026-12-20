@@ -1,0 +1,214 @@
+package dev.snilend.weartg;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.File;
+import java.util.*;
+import java.util.function.Consumer;
+import org.json.*;
+
+/**
+ * Stand-in for Telegram.java used only by tools/demo: answers TDLib requests with made-up chats so
+ * every screen can be exercised and screenshotted on an emulator without an account.
+ */
+final class Telegram {
+  static JSONObject obj(String type, Object... fields) {
+    try {
+      JSONObject result = new JSONObject().put("@type", type);
+      for (int i = 0; i < fields.length; i += 2) result.put((String) fields[i], fields[i + 1]);
+      return result;
+    } catch (JSONException e) {
+      throw new IllegalArgumentException(e);
+    }
+  }
+
+  static JSONObject child(JSONObject o, String key) {
+    JSONObject value = o.optJSONObject(key);
+    return value == null ? new JSONObject() : value;
+  }
+
+  static String type(JSONObject o) {
+    return o.optString("@type");
+  }
+
+  private static Telegram shared;
+
+  static Telegram instance() {
+    if (shared == null) shared = new Telegram();
+    return shared;
+  }
+
+  private final Handler main = new Handler(Looper.getMainLooper());
+  JSONObject auth = obj("authorizationStateReady");
+  JSONArray folders =
+      new JSONArray()
+          .put(obj("chatFolderInfo", "id", 5, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Work"))))
+          .put(obj("chatFolderInfo", "id", 6, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Family"))));
+  Consumer<JSONObject> listener, observer;
+  private Context ctx;
+  private int sequence = 100;
+  private final List<JSONObject> outgoing = new ArrayList<>();
+  /** Counts of requests, so a demo run can show how chatty a screen is. */
+  final Map<String, Integer> calls = new TreeMap<>();
+
+  void restartAfterLogout() {}
+
+  void initialize(Context c, JSONObject creds) {}
+
+  void init(Context c) {
+    if (ctx != null) return;
+    ctx = c;
+    try {
+      for (String n : c.getAssets().list("demo"))
+        try (var in = c.getAssets().open("demo/" + n);
+            var out = new java.io.FileOutputStream(new File(c.getFilesDir(), n))) {
+          in.transferTo(out);
+        }
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+  }
+
+  private JSONObject local(String name) {
+    File f = new File(ctx.getFilesDir(), name);
+    return obj("file", "id", Math.abs(name.hashCode()), "size", f.length(), "local",
+        obj("localFile", "is_downloading_completed", true, "path", f.getPath(), "can_be_downloaded", true));
+  }
+
+  private static final String[] NAMES = {"Maya Lee", "Jake Miller", "Weekend crew", "Isabel", "Photo club", "Sam", "Noah", "Aisha", "Ski trip", "Eli King"};
+  private static final String[] LINES = {"Made it to the lake!", "See you tomorrow", "Hiking on Saturday?", "What a view!", "Photo", "I'll call later", "Who's coming?", "On my way", "Sounds good", "Thanks!"};
+
+  private JSONObject text(String s) {
+    return obj("messageText", "text", obj("formattedText", "text", s));
+  }
+
+  private JSONObject msg(long chat, long id, boolean own, long user, JSONObject body) {
+    return obj("message", "chat_id", chat, "sender_id", obj("messageSenderUser", "user_id", user), "id", id,
+        "date", System.currentTimeMillis() / 1000 - 90 * (60 - id), "is_outgoing", own, "content", body);
+  }
+
+  private boolean group(long chat) {
+    return chat == 3 || chat == 5 || chat == 9;
+  }
+
+  private JSONArray history(long chat) {
+    JSONObject photo = obj("messagePhoto", "photo", obj("photo", "sizes", new JSONArray().put(obj("photoSize", "width", 1024, "height", 683, "photo", local("hill.jpg")))));
+    JSONObject venue = obj("messageVenue", "venue", obj("venue", "title", "Lake café", "address", "1 Shore Rd", "location", obj("location", "latitude", 46.5, "longitude", 7.9)));
+    JSONObject place = obj("messageLocation", "location", obj("location", "latitude", 46.52, "longitude", 7.95));
+    String[] words = {"Made it to the lake!", "So peaceful, you have to see this", "How was the hike? We were thinking of going on Saturday if the weather holds", "Almost there!", "ok", "Sounds good", "Bring the red jacket"};
+    List<JSONObject> asc = new ArrayList<>();
+    long id = 40;
+    for (int i = 0; i < 22; i++, id++) {
+      JSONObject body = i == 4 ? photo : i == 9 ? venue : i == 15 ? place : text(words[i % words.length]);
+      asc.add(msg(chat, id, i % 3 == 1, 1 + i % 4, body));
+    }
+    asc.addAll(outgoing);
+    JSONArray newestFirst = new JSONArray();
+    for (int i = asc.size() - 1; i >= 0; i--) newestFirst.put(asc.get(i));
+    return newestFirst;
+  }
+
+  private JSONObject stickerSet(int count, int offset) {
+    String[] emoji = {"😀", "😂", "😍", "👍", "🔥", "😢", "🎉", "🤔"};
+    JSONArray all = new JSONArray();
+    for (int i = 0; i < count; i++)
+      all.put(obj("sticker", "id", 900 + offset + i, "emoji", emoji[i % emoji.length], "width", 512, "height", 512,
+          "format", obj("stickerFormatTgs"), "thumbnail", obj("thumbnail", "file", local("a" + (i % 4 + 1) + ".jpg")),
+          "sticker", obj("file", "id", 5000 + offset + i)));
+    return obj("stickers", "stickers", all);
+  }
+
+  void send(JSONObject q, Consumer<JSONObject> cb) {
+    String kind = type(q);
+    calls.merge(kind, 1, Integer::sum);
+    JSONObject r = obj("ok");
+    long chat = q.optLong("chat_id");
+    switch (kind) {
+      case "getChats":
+      case "searchChats":
+        JSONArray ids = new JSONArray();
+        for (int i = 1; i <= Math.min(10, q.optInt("limit", 10)); i++) ids.put(i);
+        r = obj("chats", "chat_ids", ids);
+        break;
+      case "getChat":
+        int i = (int) chat - 1;
+        if (i < 0 || i >= NAMES.length) {
+          r = obj("error", "code", 404, "message", "Chat not found");
+          break;
+        }
+        r = obj("chat", "id", chat, "title", NAMES[i], "unread_count", i == 0 ? 3 : i == 2 ? 7 : 0,
+            "type", group(chat) ? obj("chatTypeSupergroup", "supergroup_id", chat) : obj("chatTypePrivate", "user_id", chat),
+            "notification_settings", obj("chatNotificationSettings", "mute_for", 0, "use_default_mute_for", true),
+            "positions", new JSONArray().put(obj("chatPosition", "list", obj("chatListMain"), "is_pinned", false)),
+            "last_message", msg(chat, 61, false, chat, text(LINES[i])),
+            "photo", i < 4 ? obj("chatPhotoInfo", "small", local("a" + (i + 1) + ".jpg")) : null);
+        break;
+      case "getUser":
+        int u = (int) q.optLong("user_id");
+        String n = NAMES[Math.floorMod(u - 1, NAMES.length)];
+        r = obj("user", "id", u, "first_name", n.split(" ")[0], "last_name", n.contains(" ") ? n.split(" ")[1] : "",
+            "profile_photo", u <= 4 ? obj("profilePhoto", "small", local("a" + u + ".jpg")) : null,
+            "status", obj("userStatusOnline"), "phone_number", "79990001122",
+            "usernames", obj("usernames", "active_usernames", new JSONArray().put("maya_lee")));
+        break;
+      case "getUserFullInfo":
+        r = obj("userFullInfo", "bio", obj("formattedText", "text", "Hiking, photos, coffee"));
+        break;
+      case "getMe":
+        r = obj("user", "id", 99, "first_name", "Demo");
+        break;
+      case "createPrivateChat":
+        r = obj("chat", "id", q.optLong("user_id"));
+        break;
+      case "getContacts":
+        r = obj("users", "user_ids", new JSONArray().put(1).put(2).put(4).put(6).put(7).put(8), "total_count", 6);
+        break;
+      case "getMessageProperties":
+        r = obj("messageProperties", "can_be_replied", true, "can_be_deleted_only_for_self", true, "can_be_forwarded", true, "can_be_edited", false);
+        break;
+      case "getChatHistory":
+        long from = q.optLong("from_message_id");
+        JSONArray all = history(chat);
+        JSONArray page = new JSONArray();
+        int limit = q.optInt("limit", 25);
+        boolean started = from == 0;
+        for (int k = 0; k < all.length() && page.length() < limit; k++) {
+          JSONObject m = all.optJSONObject(k);
+          if (started) page.put(m);
+          else if (m.optLong("id") == from) started = true;
+        }
+        r = obj("messages", "messages", page, "total_count", all.length());
+        break;
+      case "getRecentStickers":
+        r = stickerSet(20, 0);
+        break;
+      case "getFavoriteStickers":
+        r = stickerSet(5, 100);
+        break;
+      case "getInstalledStickerSets":
+        r = obj("stickerSets", "sets", new JSONArray().put(obj("stickerSetInfo", "id", "1", "title", "Cute animals")).put(obj("stickerSetInfo", "id", "2", "title", "Memes")));
+        break;
+      case "getStickerSet":
+        r = stickerSet(42, 200);
+        break;
+      case "getMapThumbnailFile":
+        r = local("lake.jpg");
+        break;
+      case "getChatPinnedMessage":
+        r = obj("error", "code", 404, "message", "Message not found");
+        break;
+      case "sendMessage":
+        JSONObject sent = msg(chat, ++sequence, true, 99, q.optJSONObject("input_message_content") == null ? text("sent")
+            : text(child(child(q, "input_message_content"), "text").optString("text")));
+        outgoing.add(sent);
+        r = sent;
+        main.postDelayed(() -> { if (listener != null) listener.accept(obj("updateNewMessage", "message", sent)); }, 150);
+        break;
+      default:
+        break;
+    }
+    JSONObject reply = r;
+    main.postDelayed(() -> cb.accept(reply), 25);
+  }
+}

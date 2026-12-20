@@ -20,6 +20,7 @@ public final class WatchScroll extends ScrollView {
   private final float density;
   private final float rotaryFactor;
   private Boolean roundOverride;
+  private boolean gentle;
   private boolean animating;
   private float targetY;
   private long previousFrame;
@@ -42,6 +43,11 @@ public final class WatchScroll extends ScrollView {
     roundOverride = round;
     transformChildren();
     invalidate();
+  }
+
+  /** Conversations keep text readable: only a light curve and a late fade at the bezel. */
+  public void setGentle(boolean gentle) {
+    this.gentle = gentle;
   }
 
   private boolean isRound() {
@@ -167,6 +173,7 @@ public final class WatchScroll extends ScrollView {
         anchor = i;
       }
       float scale = 1;
+      float alpha = 1;
       if (round && v.getHeight() < getHeight() * .65f) {
         // Keep the central reading area untouched, including the center of tall messages.
         float edge = Math.max(0, distance - v.getHeight() * .2f);
@@ -177,7 +184,16 @@ public final class WatchScroll extends ScrollView {
         float available = chord / Math.max(1, v.getWidth());
         float edgeScale = Math.max(.81f, Math.min(.86f, available));
         scale = 1 - eased * (1 - edgeScale);
+        // Follow the bezel gently, then fade the last sliver so nothing pokes past the circle.
+        float outer = Math.min(.99f, (distance + v.getHeight() * .5f) / radius);
+        float fit = (2 * radius * (float) Math.sqrt(1 - outer * outer) - 6 * density)
+            / Math.max(1, v.getWidth());
+        float soft = 1 - (gentle ? .5f : .8f) * (1 - Math.max(gentle ? .86f : .6f, Math.min(1, fit)));
+        scale = Math.min(scale, soft);
+        float fade = clamp((outer - (gentle ? .94f : .86f)) / (gentle ? .06f : .13f));
+        alpha = 1 - fade * fade * (3 - 2 * fade);
       }
+      v.setAlpha(alpha);
       v.setPivotX(v.getWidth() * .5f);
       v.setPivotY(v.getHeight() * .5f);
       v.setScaleX(scale);

@@ -32,3 +32,10 @@ Run on a disposable emulator or a development watch with an existing test accoun
 - Mute a chat for each duration and confirm it matches the phone. Delete a private test chat and leave a test group; check both disappear from the list and from the phone.
 - Reply by voice to a message and check the peer sees it as a reply. Send a location from the watch outdoors, then view a location and a venue sent from the phone. Deny the permission and confirm nothing is sent.
 - Turn on **Notifications**, lock the watch and send a message from the phone. Check the notification, then reply from it and confirm the message arrives, the notification clears and the chat is marked read. Test **Mark as read** and swiping it away. Turn the setting off and confirm the ongoing notification disappears. Reboot with it on and check it comes back after unlock.
+
+## 1.0.1 checks
+
+- Open a chat after a long idle period: only the latest messages appear quickly; older ones load when scrolling up. Send several messages in a row; the screen must not rebuild or stutter.
+- Open stickers (no crash), type with Enter to send, and confirm the compose screen shows the round Sticker / Voice / Send buttons.
+- Open a profile: round action buttons come first, then details. Check Saved Messages is titled "Saved Messages".
+- Check the launcher icon fills the round mask like neighbouring apps, and that rows and bubbles never leave the circle at the top and bottom.
