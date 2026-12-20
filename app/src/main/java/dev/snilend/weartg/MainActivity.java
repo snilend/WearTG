@@ -929,7 +929,11 @@ public final class MainActivity extends WatchActivity {
             heading, parent == null, parent == null ? this::menu : this::onBackPressed, search);
     topBar.setTag("keep");
     add(topBar);
-    if (parent == null) add(folderStrip(reload));
+    if (parent == null) {
+      View strip = folderStrip(reload);
+      strip.setTag("keep");
+      add(strip);
+    }
     if (parent == null && design != null) clockPill();
     TextView status = note("Loading…");
     JSONObject request =
@@ -1688,6 +1692,7 @@ public final class MainActivity extends WatchActivity {
         });
     int width = media != null ? dp(out ? 146 : 138) : ViewGroup.LayoutParams.WRAP_CONTENT;
     wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
+    WatchScroll.module(wrap, bubble);
     rows.put(m.optLong("id"), wrap);
     return wrap;
   }

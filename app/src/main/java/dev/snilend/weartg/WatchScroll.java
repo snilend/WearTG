@@ -153,25 +153,45 @@ public final class WatchScroll extends ScrollView {
     invalidate();
   }
 
-  private static final java.util.WeakHashMap<View, float[]> CUTS = new java.util.WeakHashMap<>();
-  private static final android.view.ViewOutlineProvider CUT =
+  /** Per-module arch: the module's area intersected with the screen circle, corners re-rounded. */
+  private static final class Arch {
+    final android.graphics.Path path = new android.graphics.Path();
+    boolean cut;
+  }
+
+  private static final java.util.WeakHashMap<View, Arch> ARCHES = new java.util.WeakHashMap<>();
+  private static final java.util.WeakHashMap<View, View> MODULES = new java.util.WeakHashMap<>();
+  private final android.graphics.Path shrunk = new android.graphics.Path();
+  private final android.graphics.Path disc = new android.graphics.Path();
+  private final android.graphics.Path band = new android.graphics.Path();
+  private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+  private static final android.view.ViewOutlineProvider ARCH =
       new android.view.ViewOutlineProvider() {
         @Override
         public void getOutline(View v, android.graphics.Outline outline) {
-          float[] c = CUTS.get(v);
-          if (c == null || (c[0] <= .5f && c[1] <= .5f)) {
+          Arch a = ARCHES.get(v);
+          if (a == null || !a.cut) {
             outline.setRect(0, 0, v.getWidth(), v.getHeight());
             return;
           }
-          outline.setRoundRect(
-              Math.round(c[0]), 0, Math.round(v.getWidth() - c[1]), v.getHeight(), c[2]);
+          if (a.path.isEmpty()) {
+            outline.setRect(0, 0, 0, 0);
+            return;
+          }
+          if (android.os.Build.VERSION.SDK_INT >= 30) outline.setPath(a.path);
+          else outline.setConvexPath(a.path);
         }
       };
 
+  /** Declare which child of a row is the visible module (for example a bubble inside a row). */
+  static void module(View row, View module) {
+    MODULES.put(row, module);
+  }
+
   /**
-   * Official-style edges: rows keep their size and text, but the part that would leave the circle
-   * is cut away along a rounded end that follows the bezel. No scaling, no relayout, so scrolling
-   * stays cheap.
+   * Official-style edges: a module that would cross the bezel becomes an arch, its outer side
+   * concentric with the screen and its corners rounded. Modules fully inside are untouched.
    */
   private void transformChildren() {
     if (getChildCount() == 0 || !(getChildAt(0) instanceof LinearLayout)) return;
@@ -179,42 +199,64 @@ public final class WatchScroll extends ScrollView {
     boolean round = isRound();
     float radius = Math.min(getWidth(), getHeight()) * .5f;
     float cx = getWidth() * .5f, cy = getHeight() * .5f;
-    float margin = 3 * density;
+    float edge = radius - 3 * density;
     int scroll = getScrollY();
     for (int i = 0, n = list.getChildCount(); i < n; i++) {
-      View v = list.getChildAt(i);
-      if (v.getVisibility() == GONE || "keep".equals(v.getTag())) continue;
-      float top = list.getTop() + v.getTop() - scroll, bottom = list.getTop() + v.getBottom() - scroll;
-      if (bottom < -radius * .1f || top > getHeight() + radius * .1f) continue;
-      float[] cut = CUTS.get(v);
+      View row = list.getChildAt(i);
+      if (row.getVisibility() == GONE || "keep".equals(row.getTag())) continue;
+      View v = MODULES.containsKey(row) ? MODULES.get(row) : row;
+      if (v == null) v = row;
+      float ox = list.getLeft() + row.getLeft() + (v == row ? 0 : v.getLeft());
+      float oy = list.getTop() + row.getTop() - scroll + (v == row ? 0 : v.getTop());
+      float w = v.getWidth(), h = v.getHeight();
+      if (oy + h < -radius * .1f || oy > getHeight() + radius * .1f || w <= 0 || h <= 0) continue;
+      Arch arch = ARCHES.get(v);
       if (!round) {
-        if (cut != null) {
-          CUTS.remove(v);
+        if (arch != null && arch.cut) {
+          arch.cut = false;
           v.setClipToOutline(false);
+          v.invalidateOutline();
         }
         continue;
       }
-      // Measure a quarter of the way past the row's middle: the physical bezel trims the rest.
-      float far = Math.min(radius * .72f, Math.abs((top + bottom) * .5f - cy) + (bottom - top) * .25f);
-      float half = (float) Math.sqrt(Math.max(0, radius * radius - far * far));
-      float left = list.getLeft() + v.getLeft() + v.getTranslationX();
-      float right = list.getLeft() + v.getRight() + v.getTranslationX();
-      float cap = v.getWidth() * .2f;
-      float inL = Math.min(cap, Math.max(0, cx - half + margin - left));
-      float inR = Math.min(cap, Math.max(0, right - (cx + half - margin)));
-      float r = Math.min(v.getHeight() * .5f, 28 * density);
-      if (cut == null) {
-        cut = new float[3];
-        CUTS.put(v, cut);
-        v.setOutlineProvider(CUT);
-        v.setClipToOutline(true);
+      float r = Math.min(h * .5f, 24 * density);
+      float allow = edge - r * .3f;
+      boolean inside = true;
+      for (int k = 0; k < 4 && inside; k++) {
+        float px = ox + ((k & 1) == 0 ? 0 : w) - cx, py = oy + ((k & 2) == 0 ? 0 : h) - cy;
+        inside = px * px + py * py <= allow * allow;
       }
-      if (Math.abs(cut[0] - inL) > .5f || Math.abs(cut[1] - inR) > .5f) {
-        cut[0] = inL;
-        cut[1] = inR;
-        cut[2] = (inL > .5f || inR > .5f) ? r : 0;
-        v.invalidateOutline();
+      if (inside) {
+        if (arch != null && arch.cut) {
+          arch.cut = false;
+          v.setClipToOutline(false);
+          v.invalidateOutline();
+        }
+        continue;
       }
+      if (arch == null) {
+        arch = new Arch();
+        ARCHES.put(v, arch);
+        v.setOutlineProvider(ARCH);
+      }
+      // (rect shrunk by r) ∩ (disc shrunk by r), then grown by r again: rounded arch corners.
+      shrunk.reset();
+      shrunk.addRect(r, r, w - r, h - r, android.graphics.Path.Direction.CW);
+      disc.reset();
+      disc.addCircle(cx - ox, cy - oy, Math.max(1, edge - r), android.graphics.Path.Direction.CW);
+      arch.path.reset();
+      if (shrunk.op(disc, android.graphics.Path.Op.INTERSECT) && !shrunk.isEmpty()) {
+        outline.setStyle(Paint.Style.STROKE);
+        outline.setStrokeWidth(2 * r);
+        outline.setStrokeJoin(Paint.Join.ROUND);
+        band.reset();
+        outline.getFillPath(shrunk, band);
+        arch.path.set(shrunk);
+        arch.path.op(band, android.graphics.Path.Op.UNION);
+      }
+      arch.cut = !arch.path.isEmpty();
+      v.setClipToOutline(arch.cut);
+      v.invalidateOutline();
     }
   }
 
