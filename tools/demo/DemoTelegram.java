@@ -95,12 +95,13 @@ final class Telegram {
   private JSONArray history(long chat) {
     JSONObject photo = obj("messagePhoto", "photo", obj("photo", "sizes", new JSONArray().put(obj("photoSize", "width", 1024, "height", 683, "photo", local("hill.jpg")))));
     JSONObject venue = obj("messageVenue", "venue", obj("venue", "title", "Lake café", "address", "1 Shore Rd", "location", obj("location", "latitude", 46.5, "longitude", 7.9)));
+    JSONObject voice = obj("messageVoiceNote", "voice_note", obj("voiceNote", "duration", 20, "voice", local("tone.wav")));
     JSONObject place = obj("messageLocation", "location", obj("location", "latitude", 46.52, "longitude", 7.95));
     String[] words = {"Made it to the lake!", "So peaceful, you have to see this", "How was the hike? We were thinking of going on Saturday if the weather holds", "Almost there!", "ok", "Sounds good", "Bring the red jacket"};
     List<JSONObject> asc = new ArrayList<>();
     long id = 40;
     for (int i = 0; i < 22; i++, id++) {
-      JSONObject body = i == 4 ? photo : i == 9 ? venue : i == 15 ? place : text(words[i % words.length]);
+      JSONObject body = i == 4 ? photo : i == 9 ? venue : i == 20 ? voice : i == 15 ? place : text(words[i % words.length]);
       asc.add(msg(chat, id, i % 3 == 1, 1 + i % 4, body));
     }
     asc.addAll(outgoing);

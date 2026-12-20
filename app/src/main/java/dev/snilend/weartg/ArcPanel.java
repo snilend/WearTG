@@ -54,7 +54,7 @@ final class ArcPanel extends View {
 
   /** Size the band to its content: avatar and name centred together as one group. */
   private void fitToTitle() {
-    float room = 80 * unit;
+    float room = 96 * unit;
     CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
     float width = text.measureText(fit, 0, fit.length()) / unit;
     float base = orbit(getContext()) - text.getTextSize() * .36f;

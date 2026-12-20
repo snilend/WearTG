@@ -4,12 +4,15 @@ import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PointF;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -25,6 +28,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.Surface;
+import android.view.MotionEvent;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewOutlineProvider;
@@ -65,7 +69,7 @@ final class WatchPlayer extends FrameLayout {
   private final FrameLayout controls;
   private final LinearLayout header;
   private final LinearLayout transport;
-  private final LinearLayout timeline;
+  private final FrameLayout timeline;
   private final LinearLayout notice;
   private final TextView status;
   private final TextView elapsed;
@@ -197,21 +201,16 @@ final class WatchPlayer extends FrameLayout {
     addView(controls, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
     header = new LinearLayout(activity);
-    header.setGravity(Gravity.CENTER_VERTICAL);
     Glyph back = new Glyph(Icon.BACK, 0x362b353f, ACCENT);
     back.setContentDescription("Close player");
     back.setOnClickListener(v -> close.run());
-    header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-    TextView title = text(label, 15, Color.WHITE);
-    title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-    title.setSingleLine(true);
-    title.setEllipsize(TextUtils.TruncateAt.END);
-    LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
-    name.leftMargin = dp(8);
-    header.addView(title, name);
-    controls.addView(
-        header, new LayoutParams(dp(140), dp(44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+    ArcPanel band = new ArcPanel(activity, true, label);
+    controls.addView(band, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP | Gravity.START));
+    PointF backAt = ArcPanel.at(activity, true, band.avatarDegrees());
+    LayoutParams backSize = new LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
+    backSize.leftMargin = Math.round(backAt.x - dp(12));
+    backSize.topMargin = Math.round(backAt.y - dp(12));
+    controls.addView(back, backSize);
 
     transport = new LinearLayout(activity);
     transport.setGravity(Gravity.CENTER);
@@ -230,20 +229,10 @@ final class WatchPlayer extends FrameLayout {
     transport.addView(forward, new LinearLayout.LayoutParams(dp(44), dp(44)));
     controls.addView(transport, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
 
-    timeline = new LinearLayout(activity);
-    timeline.setOrientation(LinearLayout.VERTICAL);
-    scrubber = new SeekBar(activity);
+    timeline = new FrameLayout(activity);
+    scrubber = new ArcSeek(activity);
     scrubber.setContentDescription("Playback position");
     scrubber.setMax(PROGRESS_STEPS);
-    scrubber.setPadding(dp(6), 0, dp(6), 0);
-    scrubber.setSplitTrack(false);
-    scrubber.setProgressTintList(ColorStateList.valueOf(ACCENT));
-    scrubber.setProgressBackgroundTintList(ColorStateList.valueOf(0xff48515b));
-    GradientDrawable thumb = new GradientDrawable();
-    thumb.setShape(GradientDrawable.OVAL);
-    thumb.setSize(dp(11), dp(11));
-    thumb.setColor(ACCENT);
-    scrubber.setThumb(thumb);
     scrubber.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
           @Override
@@ -266,21 +255,25 @@ final class WatchPlayer extends FrameLayout {
             seekTo(bar.getProgress() * duration / PROGRESS_STEPS, false);
           }
         });
-    timeline.addView(scrubber, new LinearLayout.LayoutParams(MATCH_PARENT, dp(26)));
-    LinearLayout times = new LinearLayout(activity);
-    times.setPadding(dp(6), 0, dp(6), 0);
+    timeline.addView(scrubber, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
     elapsed = text("0:00", 11, Color.WHITE);
     total = text("0:00", 11, MUTED);
-    elapsed.setGravity(Gravity.START);
-    total.setGravity(Gravity.END);
     elapsed.setFontFeatureSettings("tnum");
     total.setFontFeatureSettings("tnum");
-    times.addView(elapsed, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-    times.addView(total, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-    timeline.addView(times, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-    controls.addView(
-        timeline,
-        new LayoutParams(dp(120), WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    float orbitPx = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * .5f;
+    float track = orbitPx - dp(12);
+    double edge = Math.toRadians(ArcSeek.HALF + 2);
+    for (int end = 0; end < 2; end++) {
+      TextView t = end == 0 ? elapsed : total;
+      float x = orbitPx + (end == 0 ? -1 : 1) * track * (float) Math.sin(edge);
+      float y = orbitPx + track * (float) Math.cos(edge) - dp(20);
+      LayoutParams lp = new LayoutParams(dp(40), WRAP_CONTENT, Gravity.TOP | Gravity.START);
+      lp.leftMargin = Math.round(x - dp(20));
+      lp.topMargin = Math.round(y);
+      t.setGravity(Gravity.CENTER);
+      timeline.addView(t, lp);
+    }
+    controls.addView(timeline, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
     hint = text("", 11, ACCENT);
     controls.addView(
@@ -313,19 +306,12 @@ final class WatchPlayer extends FrameLayout {
   protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
     super.onSizeChanged(width, height, oldWidth, oldHeight);
     int diameter = Math.min(width, height);
-    LayoutParams head = (LayoutParams) header.getLayoutParams();
-    head.topMargin = round ? Math.max(dp(14), Math.round(height * 0.095f)) : dp(8);
-    head.width = Math.min(dp(166), round ? Math.round(diameter * 0.77f) : width - dp(20));
-    header.setLayoutParams(head);
     LayoutParams row = (LayoutParams) transport.getLayoutParams();
     row.topMargin = round ? -dp(6) : 0;
     transport.setLayoutParams(row);
-    LayoutParams line = (LayoutParams) timeline.getLayoutParams();
-    line.bottomMargin = round ? Math.max(dp(20), Math.round(height * 0.123f)) : dp(12);
-    line.width = Math.min(dp(155), round ? Math.round(diameter * 0.63f) : width - dp(32));
-    timeline.setLayoutParams(line);
+    int lift = dp(60);
     LayoutParams feedback = (LayoutParams) hint.getLayoutParams();
-    feedback.bottomMargin = line.bottomMargin + dp(44);
+    feedback.bottomMargin = lift;
     hint.setLayoutParams(feedback);
     fitVideo();
   }
@@ -879,6 +865,88 @@ final class WatchPlayer extends FrameLayout {
     PAUSE,
     REWIND,
     FORWARD
+  }
+
+  /** Seek bar bent along the bottom of the round bezel. */
+  private final class ArcSeek extends SeekBar {
+    static final float HALF = 38;
+    private final Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF box = new RectF();
+    private OnSeekBarChangeListener watcher;
+    private boolean drag;
+
+    ArcSeek(Context c) {
+      super(c);
+      arc.setStyle(Paint.Style.STROKE);
+      arc.setStrokeCap(Paint.Cap.ROUND);
+      arc.setStrokeWidth(dp(5));
+    }
+
+    @Override
+    public void setOnSeekBarChangeListener(OnSeekBarChangeListener l) {
+      watcher = l;
+    }
+
+    @Override
+    protected void onMeasure(int w, int h) {
+      int side = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+      setMeasuredDimension(side, side);
+    }
+
+    private float radius() {
+      return getWidth() * .5f - dp(12);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+      float c = getWidth() * .5f, r = radius();
+      box.set(c - r, c - r, c + r, c + r);
+      float start = 90 + HALF;
+      arc.setColor(0xff48515b);
+      canvas.drawArc(box, start - 2 * HALF, 2 * HALF, false, arc);
+      float fraction = getMax() == 0 ? 0 : getProgress() / (float) getMax();
+      if (fraction > 0) {
+        arc.setColor(isEnabled() ? ACCENT : 0xff48515b);
+        canvas.drawArc(box, start, -2 * HALF * fraction, false, arc);
+      }
+      double a = Math.toRadians(start - 2 * HALF * fraction);
+      arc.setStyle(Paint.Style.FILL);
+      arc.setColor(isEnabled() ? ACCENT : 0xff48515b);
+      canvas.drawCircle(c + r * (float) Math.cos(a), c + r * (float) Math.sin(a), dp(7), arc);
+      arc.setStyle(Paint.Style.STROKE);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+      if (!isEnabled()) return false;
+      float c = getWidth() * .5f;
+      float dx = e.getX() - c, dy = e.getY() - c;
+      double dist = Math.hypot(dx, dy);
+      double deg = Math.toDegrees(Math.atan2(dy, dx));
+      if (deg < 0) deg += 360;
+      boolean near = Math.abs(dist - radius()) < dp(26) && Math.abs(deg - 90) < HALF + 10;
+      switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          if (!near) return false;
+          drag = true;
+          getParent().requestDisallowInterceptTouchEvent(true);
+          if (watcher != null) watcher.onStartTrackingTouch(this);
+          break;
+        case MotionEvent.ACTION_UP:
+        case MotionEvent.ACTION_CANCEL:
+          if (!drag) return false;
+          drag = false;
+          if (watcher != null) watcher.onStopTrackingTouch(this);
+          return true;
+        default:
+          if (!drag) return false;
+      }
+      float fraction = (float) Math.max(0, Math.min(1, (90 + HALF - deg) / (2 * HALF)));
+      int value = Math.round(fraction * getMax());
+      setProgress(value);
+      if (watcher != null) watcher.onProgressChanged(this, value, true);
+      return true;
+    }
   }
 
   private final class Glyph extends View {
