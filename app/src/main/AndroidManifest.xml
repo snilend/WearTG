@@ -11,7 +11,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application android:allowBackup="false" android:fullBackupContent="false"
         android:usesCleartextTraffic="false" android:label="WearTG" android:icon="@drawable/watch"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:enableOnBackInvokedCallback="true" android:theme="@style/WatchTheme">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true"/>
         <activity android:name=".UpdateActivity" android:exported="false"/>
         <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>

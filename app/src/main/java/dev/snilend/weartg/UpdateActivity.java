@@ -11,11 +11,11 @@ import android.view.*;
 import android.widget.*;
 import java.util.Date;
 
-public final class UpdateActivity extends Activity
+public final class UpdateActivity extends WatchActivity
     implements SharedPreferences.OnSharedPreferenceChangeListener {
   private SharedPreferences p;
   private LinearLayout list;
-  private ScrollView scroll;
+  private WatchScroll scroll;
   private boolean settings, busy;
 
   @Override
@@ -24,7 +24,7 @@ public final class UpdateActivity extends Activity
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
     p = Updates.prefs(this);
-    scroll = new ScrollView(this);
+    scroll = new WatchScroll(this);
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -60,17 +60,13 @@ public final class UpdateActivity extends Activity
   }
 
   @Override
-  public boolean onGenericMotionEvent(MotionEvent e) {
+  public boolean dispatchGenericMotionEvent(MotionEvent e) {
     if (e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
         && e.getAction() == MotionEvent.ACTION_SCROLL) {
-      scroll.scrollBy(
-          0,
-          Math.round(
-              -e.getAxisValue(MotionEvent.AXIS_SCROLL)
-                  * ViewConfiguration.get(this).getScaledVerticalScrollFactor()));
+      scroll.rotary(-e.getAxisValue(MotionEvent.AXIS_SCROLL));
       return true;
     }
-    return super.onGenericMotionEvent(e);
+    return super.dispatchGenericMotionEvent(e);
   }
 
   private int dp(int n) {

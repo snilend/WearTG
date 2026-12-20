@@ -18,14 +18,14 @@ import java.util.*;
 import java.util.function.Consumer;
 import org.json.*;
 
-public final class MainActivity extends Activity {
-  static final int SKY = 0xff87d8ff,
-      INK = 0xff102f45,
-      PANEL = 0xff1a2028,
+public final class MainActivity extends WatchActivity {
+  static final int SKY = 0xff50b6ff,
+      INK = 0xff0a3f6b,
+      PANEL = 0xff202024,
       MUTED = 0xffabbdcb,
       MINT = 0xff9aefcc,
       RED = 0xffff9d9d;
-  private ScrollView scroll;
+  private WatchScroll scroll;
   private LinearLayout list;
   private Telegram td;
   private final Consumer<JSONObject> events = this::update;
@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final Runnable changed =
       () -> {
-        if (foreground && refresh != null) refresh.run();
+        if (foreground && this.overlay == null && refresh != null) refresh.run();
       };
 
   @Override
@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     if (!km.isDeviceSecure() || km.isDeviceLocked()) {
       if (td != null) {
         td.listener = null;
+        if (images != null) images.clear();
         td = null;
       }
       screen("Watch lock", null);
@@ -77,21 +78,24 @@ public final class MainActivity extends Activity {
           if (f.lastModified() < System.currentTimeMillis() - 86400000L) f.delete();
       try {
         td = Telegram.instance();
+        images = new WatchImages(td);
+        design = new ChatUI(this, images);
         td.listener = events;
         if (td.auth != null) authorize();
       } catch (LinkageError e) {
         note("TDLib unavailable for this watch.");
       }
-    } else if (refresh != null) refresh.run();
+    }
   }
 
   @Override
   protected void onPause() {
     foreground = false;
     Updates.visible = false;
+    if (overlay instanceof WatchPlayer) ((WatchPlayer) overlay).pausePlayback();
     if (recorder.recording()) {
       recorder.discard();
-      latest();
+      onBackPressed();
     }
     stopAudio();
     super.onPause();
@@ -99,29 +103,130 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    closeViewer();
+    if (images != null) images.clear();
+    historyStack.clear();
     if (td != null && td.listener == events) td.listener = null;
     ui.removeCallbacksAndMessages(null);
     super.onDestroy();
   }
 
+  private WatchImages images;
+  private ChatUI design;
+  private View overlay;
+  private boolean liveThread, replacePage;
+  private int nextPage;
+  private final Deque<Previous> historyStack = new ArrayDeque<>();
+
+  private final class Previous {
+    final WatchScroll container = scroll;
+    final LinearLayout content = list;
+    final int token = page;
+    final Runnable fallback = back, update = refresh;
+    final long id = chat;
+    final String name = title;
+    final boolean thread = liveThread;
+    final int y = scroll.getScrollY();
+
+    void restore() {
+      scroll = container;
+      list = content;
+      page = token;
+      back = fallback;
+      refresh = update;
+      if (chat != id && td != null) {
+        if (chat != 0) td.send(obj("closeChat", "chat_id", chat), r -> {});
+        if (id != 0) td.send(obj("openChat", "chat_id", id), r -> {});
+      }
+      chat = id;
+      title = name;
+      liveThread = thread;
+      list.setVisibility(View.VISIBLE);
+      setContentView(scroll);
+      scroll.scrollTo(0, y);
+      scroll.post(() -> container.scrollTo(0, y));
+      transition(scroll, -1);
+    }
+  }
+
+  private void transition(View v, int direction) {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+    v.animate().cancel();
+    v.setTranslationX(dp(17) * direction);
+    v.setAlpha(.62f);
+    v.animate()
+        .alpha(1)
+        .translationX(0)
+        .setDuration(185)
+        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+        .start();
+  }
+
+  @Override
+  boolean edgeOnly() {
+    return overlay != null;
+  }
+
+  private void closeViewer() {
+    View old = overlay;
+    overlay = null;
+    if (old != null) scroll.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    if (old instanceof WatchPlayer) ((WatchPlayer) old).dispose();
+    if (old instanceof WatchPhoto) ((WatchPhoto) old).dispose();
+    if (old != null && old.getParent() instanceof ViewGroup)
+      ((ViewGroup) old.getParent()).removeView(old);
+  }
+
+  private void showMedia(MediaItem item) {
+    closeViewer();
+    stopAudio();
+    overlay =
+        item.kind == MediaItem.Kind.PHOTO
+            ? new WatchPhoto(this, td, item.file, this::closeViewer)
+            : new WatchPlayer(
+                this,
+                td,
+                item.file,
+                item.label,
+                item.kind == MediaItem.Kind.AUDIO,
+                this::closeViewer);
+    overlay.setClickable(true);
+    scroll.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    addContentView(overlay, new ViewGroup.LayoutParams(-1, -1));
+    transition(overlay, 1);
+  }
+
   @Override
   public void onBackPressed() {
+    if (overlay != null) {
+      closeViewer();
+      return;
+    }
+    if (recorder.recording()) recorder.discard();
+    stopAudio();
+    if (reviewDraft != null) {
+      reviewDraft.delete();
+      reviewDraft = null;
+    }
+    if (!historyStack.isEmpty()) {
+      historyStack.pop().restore();
+      return;
+    }
     if (back != null) back.run();
     else finish();
   }
 
   @Override
-  public boolean onGenericMotionEvent(MotionEvent event) {
+  public boolean dispatchGenericMotionEvent(MotionEvent event) {
     if (event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
         && event.getAction() == MotionEvent.ACTION_SCROLL) {
-      scroll.scrollBy(
-          0,
-          Math.round(
-              -event.getAxisValue(MotionEvent.AXIS_SCROLL)
-                  * ViewConfiguration.get(this).getScaledVerticalScrollFactor()));
+      float steps = -event.getAxisValue(MotionEvent.AXIS_SCROLL);
+      if (overlay instanceof WatchPlayer) ((WatchPlayer) overlay).rotary(steps);
+      else if (overlay instanceof WatchPhoto) ((WatchPhoto) overlay).rotary(steps);
+      else scroll.rotary(steps);
       return true;
     }
-    return super.onGenericMotionEvent(event);
+    return super.dispatchGenericMotionEvent(event);
   }
 
   private int dp(int v) {
@@ -129,27 +234,48 @@ public final class MainActivity extends Activity {
   }
 
   private void screen(String heading, Runnable parent) {
-    page++;
+    closeViewer();
+    if (parent == null) historyStack.clear();
+    else if (!replacePage && scroll != null) {
+      historyStack.push(new Previous());
+      if (historyStack.size() > 18) historyStack.removeLast();
+    }
+    boolean animate = !replacePage;
+    replacePage = false;
+    liveThread = false;
+    page = ++nextPage;
     recorder.discard();
     stopAudio();
     back = parent;
     refresh = null;
-    scroll = new ScrollView(this);
-    scroll.setVerticalScrollBarEnabled(false);
+    scroll = new WatchScroll(this);
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
-    int inset = getResources().getConfiguration().isScreenRound() ? 16 : 8;
-    list.setPadding(dp(inset), dp(inset + 5), dp(inset), dp(36));
+    int inset = getResources().getConfiguration().isScreenRound() ? 13 : 8;
+    list.setPadding(dp(inset), dp(inset + 6), dp(inset), dp(40));
     scroll.addView(list);
     setContentView(scroll);
-    TextView header = label(heading, 17, SKY);
-    header.setTypeface(Typeface.DEFAULT_BOLD);
-    header.setMaxLines(2);
-    header.setEllipsize(TextUtils.TruncateAt.END);
-    if (parent != null) {
-      header.setContentDescription(heading + ". Back");
-      header.setOnClickListener(v -> parent.run());
+    if (animate && parent != null) transition(scroll, 1);
+    if (heading == null) return;
+    if (parent != null && design != null) {
+      LinearLayout bar = design.line(false);
+      bar.setPadding(dp(9), 0, dp(9), 0);
+      bar.addView(
+          design.icon(R.drawable.back, "Back", 32, ChatUI.DARK, this::onBackPressed),
+          dp(32),
+          dp(32));
+      design.gap(bar, 6);
+      TextView header = design.text(heading, 16, Color.WHITE, true);
+      header.setOnClickListener(v -> onBackPressed());
+      bar.addView(header, design.stretch());
+      add(bar);
+    } else {
+      TextView header = label(heading, 18, SKY);
+      header.setTypeface(Typeface.DEFAULT_BOLD);
+      header.setMaxLines(2);
+      header.setEllipsize(TextUtils.TruncateAt.END);
+      if (parent != null) header.setOnClickListener(v -> onBackPressed());
     }
   }
 
@@ -204,7 +330,7 @@ public final class MainActivity extends Activity {
   private void confirm(String question, String yes, Runnable action, Runnable cancel) {
     screen("Confirm", cancel);
     note(question);
-    button("Cancel", cancel);
+    button("Cancel", this::onBackPressed);
     tile(yes, RED, 0xff402028, action);
   }
 
@@ -288,7 +414,7 @@ public final class MainActivity extends Activity {
     }
     if (kind.equals("updateMessageSendFailed")) toast("Message failed to send");
     if (kind.matches(
-        "update(NewMessage|MessageSendSucceeded|MessageSendFailed|DeleteMessages|MessageContent|ChatLastMessage|ChatReadInbox|ChatTitle)")) {
+        "update(NewMessage|MessageSendSucceeded|MessageSendFailed|DeleteMessages|MessageContent|ChatLastMessage|ChatReadInbox|ChatTitle|ChatPhoto)")) {
       long id = event.optLong("chat_id", child(event, "message").optLong("chat_id"));
       if ((chat == 0 || chat == id) && refresh != null) {
         ui.removeCallbacks(changed);
@@ -307,7 +433,7 @@ public final class MainActivity extends Activity {
 
   private void setup() {
     screen("WearTG", null);
-    note("Unofficial Telegram client");
+    note("Telegram for your wrist");
 
     primary(
         "Set up",
@@ -386,6 +512,7 @@ public final class MainActivity extends Activity {
   }
 
   private void authorize() {
+    if (ready && images != null) images.clear();
     ready = false;
     switch (type(td.auth)) {
       case "authorizationStateWaitTdlibParameters":
@@ -528,26 +655,24 @@ public final class MainActivity extends Activity {
   }
 
   private void chats(String query, boolean archive, int limit, Consumer<Long> forward) {
-    if (chat != 0) td.send(obj("closeChat", "chat_id", chat), r -> {});
-    chat = 0;
     Runnable parent =
         forward != null ? this::returnToSource : archive || !query.isEmpty() ? this::home : null;
-    screen(
-        forward != null ? "Forward to" : archive ? "Archive" : query.isEmpty() ? "WearTG" : query,
-        parent);
-    Runnable reload = () -> chats(query, archive, limit, forward);
-    if (query.isEmpty()) {
-      LinearLayout bar = toolbar();
-      icon(
-          bar,
-          R.drawable.search,
-          "Search chats",
-          () -> form("Search", "Name", "", 1, "Search", s -> chats(s, false, 30, forward), reload));
-      if (forward == null && !archive) {
-        icon(bar, R.drawable.saved, "Saved Messages", this::saved);
-        icon(bar, R.drawable.menu, "Menu", this::menu);
-      }
-    }
+    screen(null, parent);
+    if (chat != 0) td.send(obj("closeChat", "chat_id", chat), r -> {});
+    chat = 0;
+    Runnable reload =
+        () -> {
+          replacePage = true;
+          chats(query, archive, limit, forward);
+        };
+    list.setPadding(dp(9), dp(18), dp(9), dp(38));
+    Runnable search =
+        () -> form("Search", "Name", "", 1, "Search", s -> chats(s, false, 30, forward), reload);
+    String heading =
+        forward != null ? "Forward" : archive ? "Archive" : query.isEmpty() ? "Chats" : query;
+    add(
+        design.top(
+            heading, parent == null, parent == null ? this::menu : this::onBackPressed, search));
     TextView status = note("Loading…");
     JSONObject request =
         query.isEmpty()
@@ -566,22 +691,25 @@ public final class MainActivity extends Activity {
           else status.setVisibility(View.GONE);
           for (int i = 0; ids != null && i < ids.length(); i++) {
             long id = ids.optLong(i);
-            TextView row = button("…", () -> {});
-            row.setMaxLines(3);
-            row.setEllipsize(TextUtils.TruncateAt.END);
-            call(
+            LinearLayout row = design.line(false);
+            row.setMinimumHeight(dp(53));
+            row.setBackground(design.shape(ChatUI.DARK, 26));
+            add(row);
+            ChatUI style = design;
+            td.send(
                 obj("getChat", "chat_id", id),
                 c -> {
+                  if (isDestroyed() || !ready || design != style) return;
+                  if (type(c).equals("error")) {
+                    row.setVisibility(View.GONE);
+                    return;
+                  }
                   String name = c.optString("title");
-                  int unread = c.optInt("unread_count");
-                  String preview = describe(child(c, "last_message"));
-                  row.setText(
-                      name
-                          + (unread > 0 ? "  • " + unread : "")
-                          + (preview.isEmpty() ? "" : "\n" + preview));
-                  if (unread > 0) row.setTextColor(MINT);
-                  row.setOnClickListener(
-                      v -> {
+                  style.bindChat(
+                      row,
+                      c,
+                      describe(child(c, "last_message")),
+                      () -> {
                         if (forward == null) open(id, name);
                         else
                           confirm(
@@ -600,33 +728,6 @@ public final class MainActivity extends Activity {
         () -> {
           if (scroll.getScrollY() == 0) reload.run();
         };
-  }
-
-  private LinearLayout toolbar() {
-    LinearLayout toolbar = new LinearLayout(this);
-    toolbar.setGravity(Gravity.CENTER);
-    add(toolbar);
-    return toolbar;
-  }
-
-  private void icon(LinearLayout bar, int drawable, String label, Runnable click) {
-    ImageButton icon = new ImageButton(this);
-    icon.setContentDescription(label);
-    icon.setImageResource(drawable);
-    icon.setScaleType(ImageView.ScaleType.CENTER);
-    icon.setPadding(0, 0, 0, 0);
-    GradientDrawable bg = new GradientDrawable();
-    bg.setColor(bar.getChildCount() == 0 ? INK : PANEL);
-    bg.setShape(GradientDrawable.OVAL);
-    icon.setBackground(
-        new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x447adaff), bg, null));
-    icon.setOnClickListener(v -> click.run());
-    icon.setFilterTouchesWhenObscured(true);
-    int gap = dp(2);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
-    lp.setMargins(gap, 0, gap, gap);
-    bar.addView(icon, lp);
   }
 
   private void saved() {
@@ -737,7 +838,7 @@ public final class MainActivity extends Activity {
   }
 
   private void menu() {
-    screen("WearTG", this::home);
+    screen("Menu", this::home);
     button("Saved Messages", this::saved);
     button("Archive", () -> chats("", true, 30, null));
     button("Updates", this::updates);
@@ -761,7 +862,7 @@ public final class MainActivity extends Activity {
                             0),
                         r -> {
                           toast("Cache cleared");
-                          menu();
+                          onBackPressed();
                         }),
                 this::menu));
     button(
@@ -786,6 +887,12 @@ public final class MainActivity extends Activity {
         return child(c, "sticker").optString("emoji") + " Sticker";
       case "messageAnimatedEmoji":
         return c.optString("emoji");
+      case "messageVoiceNote":
+        return "Voice message";
+      case "messageVideoNote":
+        return "Video message";
+      case "messageAnimation":
+        return "GIF";
       case "messageDocument":
         return child(c, "document").optString("file_name");
       case "messagePoll":
@@ -800,29 +907,72 @@ public final class MainActivity extends Activity {
   private long source;
 
   private void returnToSource() {
-    open(source, title);
-  }
-
-  private void open(long id, String name) {
-    chat = id;
-    title = name;
-    td.send(obj("openChat", "chat_id", chat), r -> {});
     latest();
   }
 
+  private void open(long id, String name) {
+    screen(null, this::home);
+    chat = id;
+    title = name;
+    td.send(obj("openChat", "chat_id", chat), r -> {});
+    renderHistory(0, "");
+  }
+
   private void latest() {
+    if (!liveThread) {
+      while (!historyStack.isEmpty()) {
+        Previous prev = historyStack.pop();
+        if (prev.thread) {
+          prev.restore();
+          break;
+        }
+      }
+    }
+    if (chat == 0) {
+      home();
+      return;
+    }
+    replacePage = true;
     history(0, "");
   }
 
   private void history(long before, String query) {
+    screen(null, this::latest);
+    renderHistory(before, query);
+  }
+
+  private boolean atBottom() {
+    return list.getHeight() - scroll.getHeight() - scroll.getScrollY() < dp(24);
+  }
+
+  private void renderHistory(long before, String query) {
     boolean live = before == 0 && query.isEmpty();
-    screen(title, live ? this::home : this::latest);
-    if (live) {
-      LinearLayout bar = toolbar();
-      icon(bar, R.drawable.write, "Write message", () -> compose(0, null, ""));
-      icon(bar, R.drawable.sticker, "Stickers", () -> stickers(0));
-      icon(bar, R.drawable.more, "More chat actions", this::options);
-    } else button("Latest", this::latest);
+    liveThread = live;
+    list.setPadding(dp(12), dp(20), dp(12), dp(22));
+    LinearLayout header = design.line(false);
+    header.setPadding(dp(12), 0, dp(12), 0);
+    header.addView(
+        design.icon(R.drawable.back, "Back", 32, PANEL, this::onBackPressed), dp(32), dp(32));
+    TextView h = design.text(title, 14, Color.WHITE, true);
+    h.setGravity(Gravity.CENTER);
+    h.setOnClickListener(v -> options());
+    header.addView(h, design.stretch());
+    FrameLayout head = new FrameLayout(this);
+    head.addView(design.avatar(title, chat, null, 32), dp(32), dp(32));
+    head.setOnClickListener(v -> options());
+    head.setContentDescription("Chat options");
+    header.addView(head, dp(32), dp(32));
+    add(header);
+    long target = chat;
+    ChatUI style = design;
+    String name = title;
+    td.send(
+        obj("getChat", "chat_id", target),
+        info -> {
+          if (isDestroyed() || !ready || style != design) return;
+          head.removeAllViews();
+          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 32), dp(32), dp(32));
+        });
     TextView status = note("Loading…");
     call(
         obj(
@@ -841,64 +991,218 @@ public final class MainActivity extends Activity {
             false),
         result -> {
           JSONArray messages = result.optJSONArray("messages");
-          if (messages == null || messages.length() == 0) status.setText("No messages");
+          int count = messages == null ? 0 : messages.length();
+          if (count == 0) status.setText("No messages");
           else status.setVisibility(View.GONE);
-          long oldest = 0;
-          for (int i = 0; messages != null && i < messages.length(); i++) {
+          for (int i = count - 1; i >= 0; i--) {
             JSONObject m = messages.optJSONObject(i);
-            if (m == null || m.optLong("id") == before) continue;
-            oldest = m.optLong("id");
-            messageRow(m);
+            if (m != null && m.optLong("id") != before) add(messageRow(m));
           }
-          long cursor = oldest;
-          if (cursor != 0 && query.isEmpty()) button("Older messages", () -> history(cursor, ""));
-          button("Refresh", () -> history(before, query));
+          if (live) {
+            LinearLayout composer =
+                design.composer(this::attachments, () -> compose(0, null, ""), this::voice);
+            composer.setPadding(dp(9), dp(3), dp(9), 0);
+            add(composer);
+          } else button("Latest", this::latest);
+          WatchScroll current = scroll;
+          current
+              .getViewTreeObserver()
+              .addOnPreDrawListener(
+                  new ViewTreeObserver.OnPreDrawListener() {
+                    public boolean onPreDraw() {
+                      current.getViewTreeObserver().removeOnPreDrawListener(this);
+                      current.scrollTo(0, current.getChildAt(0).getHeight());
+                      if (live && count > 0 && current == scroll) {
+                        HistoryLoader loader =
+                            new HistoryLoader(
+                                h,
+                                list.indexOfChild(status) + 1,
+                                messages.optJSONObject(count - 1).optLong("id"));
+                        current.setOnScrollChangeListener(
+                            (v, x, y, oldX, oldY) -> {
+                              if (y < oldY && y < dp(70)) loader.load();
+                            });
+                        if (current.getScrollY() < dp(70)) current.post(loader::load);
+                      }
+                      return true;
+                    }
+                  });
         });
     if (live)
       refresh =
           () -> {
-            if (scroll.getScrollY() == 0) latest();
-            else {
-              status.setVisibility(View.VISIBLE);
-              status.setText("Updates • Tap to refresh");
-              status.setOnClickListener(v -> latest());
-            }
+            if (atBottom() && overlay == null) latest();
           };
   }
 
-  private void messageRow(JSONObject m) {
+  // Prepend history in place. The header doubles as the progress indicator so the
+  // conversation never has to compete with a navigation row.
+  private final class HistoryLoader {
+    final WatchScroll owner = scroll;
+    final TextView heading;
+    final String name = title;
+    final int firstRow;
+    long cursor;
+    boolean loading;
+
+    HistoryLoader(TextView heading, int firstRow, long cursor) {
+      this.firstRow = firstRow;
+      this.heading = heading;
+      this.cursor = cursor;
+    }
+
+    void load() {
+      if (loading || cursor == 0 || scroll != owner || isDestroyed() || !ready) return;
+      loading = true;
+      heading.setOnClickListener(v -> options());
+      heading.setText("Loading…");
+      td.send(
+          obj(
+              "getChatHistory",
+              "chat_id",
+              chat,
+              "from_message_id",
+              cursor,
+              "offset",
+              0,
+              "limit",
+              25,
+              "only_local",
+              false),
+          result -> {
+            heading.setText(name);
+            loading = false;
+            if (scroll != owner || isDestroyed() || !ready) return;
+            if (type(result).equals("error")) {
+              heading.setText("Retry");
+              heading.setOnClickListener(v -> load());
+              return;
+            }
+            JSONArray rows = result.optJSONArray("messages");
+            View anchor = list.getChildAt(firstRow);
+            int top = anchor.getTop();
+            long last = cursor;
+            for (int i = 0; rows != null && i < rows.length(); i++) {
+              JSONObject row = rows.optJSONObject(i);
+              if (row == null || row.optLong("id") == 0 || row.optLong("id") == last) continue;
+              last = row.optLong("id");
+              LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+              lp.bottomMargin = dp(4);
+              list.addView(messageRow(row), firstRow, lp);
+            }
+            if (last == cursor) {
+              cursor = 0;
+              owner.setOnScrollChangeListener(null);
+              return;
+            }
+            cursor = last;
+            loading = true;
+            owner
+                .getViewTreeObserver()
+                .addOnPreDrawListener(
+                    new ViewTreeObserver.OnPreDrawListener() {
+                      public boolean onPreDraw() {
+                        owner.getViewTreeObserver().removeOnPreDrawListener(this);
+                        owner.shiftForHistory(anchor.getTop() - top);
+                        loading = false;
+                        if (owner.getScrollY() < dp(70)) owner.post(HistoryLoader.this::load);
+                        return true;
+                      }
+                    });
+          });
+    }
+  }
+
+  private void attachments() {
+    screen("Message", this::latest);
+    primary("Stickers", () -> stickers(0));
+    button("Voice note", this::voice);
+    button("Quick replies", this::quickReplies);
+    button("Chat options", this::options);
+  }
+
+  private void quickReplies() {
+    screen("Quick replies", this::options);
+    for (String s : new String[] {"On my way", "Yes", "Thanks!", "Can I call later?", "👍"})
+      button(s, () -> compose(0, null, s));
+  }
+
+  private View messageRow(JSONObject m) {
     boolean out = m.optBoolean("is_outgoing");
-    long timestamp = m.optLong("date") * 1000;
-    Date date = new Date(timestamp);
-    String time =
-        (android.text.format.DateUtils.isToday(timestamp)
-                ? ""
-                : android.text.format.DateFormat.format("MMM d", date) + " • ")
-            + android.text.format.DateFormat.getTimeFormat(this).format(date);
+    JSONObject content = child(m, "content"), sender = child(m, "sender_id");
+    MediaItem media = MediaItem.from(m);
     String state = type(child(m, "sending_state"));
-    String suffix = state.endsWith("Failed") ? " • failed" : state.isEmpty() ? "" : " • sending";
-    TextView meta = note((out ? "You • " : "") + time + suffix);
-    meta.setMaxLines(2);
-    meta.setEllipsize(TextUtils.TruncateAt.END);
-    JSONObject sender = child(m, "sender_id");
-    if (!out && sender.has("user_id"))
-      call(
-          obj("getUser", "user_id", sender.optLong("user_id")),
-          u -> meta.setText(u.optString("first_name") + " • " + time));
-    TextView bubble =
-        tile(describe(m), out ? MINT : Color.WHITE, out ? 0xff11382f : PANEL, () -> actions(m));
+    String time =
+        design.time(m.optLong("date"))
+            + (state.endsWith("Failed") ? " · failed" : state.isEmpty() ? "" : " · sending");
+    LinearLayout wrap = design.line(false);
+    wrap.setGravity((out ? Gravity.END : Gravity.START) | Gravity.BOTTOM);
+    LinearLayout bubble = design.bubble(out);
+    if (!out && sender.has("user_id")) {
+      long uid = sender.optLong("user_id");
+      ChatUI style = design;
+      FrameLayout face = new FrameLayout(this);
+      wrap.addView(face, dp(23), dp(23));
+      design.gap(wrap, 4);
+      TextView author = design.text("…", 11, ChatUI.ACCENT, true);
+      bubble.addView(author, -1, -2);
+      td.send(
+          obj("getUser", "user_id", uid),
+          u -> {
+            if (isDestroyed() || design != style || !ready) return;
+            String s = u.optString("first_name");
+            if (s.isEmpty()) s = u.optString("last_name", "Telegram");
+            author.setText(s);
+            face.addView(
+                style.avatar(s, uid, u.optJSONObject("profile_photo"), 23), dp(23), dp(23));
+          });
+    } else if (!out) {
+      TextView channel = design.text(title, 11, ChatUI.ACCENT, true);
+      bubble.addView(channel, -1, -2);
+    }
+    String body = media == null ? describe(m) : child(content, "caption").optString("text");
+    if (media != null) design.preview(bubble, media, () -> showMedia(media));
+    boolean sticker = type(content).equals("messageSticker");
+    if (sticker) {
+      JSONObject s = child(content, "sticker");
+      JSONObject f =
+          type(child(s, "format")).equals("stickerFormatWebp")
+              ? s.optJSONObject("sticker")
+              : child(s, "thumbnail").optJSONObject("file");
+      if (MediaItem.valid(f)) {
+        ImageView art = new ImageView(this);
+        bubble.addView(art, dp(80), dp(80));
+        images.load(art, f, dp(80));
+        body = "";
+      }
+    }
+    if (!body.isEmpty()) {
+      TextView text = design.text(body, 15, Color.WHITE, false);
+      text.setSingleLine(false);
+      text.setMaxLines(12);
+      text.setMaxWidth(dp(out ? 132 : 115));
+      text.setPadding(0, dp(2), 0, dp(2));
+      bubble.addView(text, -2, -2);
+    }
     StringBuilder counts = new StringBuilder();
     reactions(m)
-        .forEach(
-            (emoji, r) ->
-                counts.append(emoji).append(" ").append(r.optInt("total_count")).append("   "));
-    if (counts.length() > 0) note(counts.toString().trim());
-    bubble.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    bubble.setMaxLines(7);
-    bubble.setEllipsize(TextUtils.TruncateAt.END);
-    JSONObject content = child(m, "content");
-    if (type(content).equals("messageSticker"))
-      stickerImage(child(content, "sticker"), () -> actions(m));
+        .forEach((emoji, r) -> counts.append(emoji).append(r.optInt("total_count")).append(" "));
+    TextView clock = design.text(counts + time, 10, out ? 0xffd5ecff : ChatUI.GRAY, false);
+    clock.setGravity(Gravity.END);
+    bubble.addView(clock, -1, -2);
+    bubble.setOnClickListener(
+        v -> {
+          if (media != null) showMedia(media);
+          else actions(m);
+        });
+    bubble.setOnLongClickListener(
+        v -> {
+          actions(m);
+          return true;
+        });
+    int width = media != null ? dp(out ? 146 : 138) : ViewGroup.LayoutParams.WRAP_CONTENT;
+    wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
+    return wrap;
   }
 
   private void options() {
@@ -909,13 +1213,7 @@ public final class MainActivity extends Activity {
     button("Voice note", this::voice);
     button(
         "Pinned message", () -> call(obj("getChatPinnedMessage", "chat_id", chat), this::actions));
-    button(
-        "Quick replies",
-        () -> {
-          screen("Quick replies", this::options);
-          for (String s : new String[] {"On my way", "Yes", "Thanks!", "Can I call later?", "👍"})
-            button(s, () -> compose(0, null, s));
-        });
+    button("Quick replies", this::quickReplies);
     button(
         "Mark as read",
         () ->
@@ -1045,30 +1343,9 @@ public final class MainActivity extends Activity {
     screen(title, this::latest);
     note(describe(m));
     if (type(content).equals("messagePoll")) button("View poll", () -> poll(m));
-    if (type(content).equals("messageVoiceNote")
-        && !content.optBoolean("is_secret")
-        && !m.has("self_destruct_type"))
-      button(
-          "Play voice note",
-          () -> download(child(child(content, "voice_note"), "voice"), this::play));
-    if (type(content).equals("messagePhoto")
-        && !content.optBoolean("is_secret")
-        && !m.has("self_destruct_type")) {
-      JSONArray sizes = child(content, "photo").optJSONArray("sizes");
-      if (sizes != null && sizes.length() > 0)
-        button(
-            content.optBoolean("has_spoiler") ? "Reveal photo" : "View photo",
-            () -> {
-              screen("Photo", () -> actions(m));
-              JSONObject chosen = sizes.optJSONObject(0);
-              for (int i = 1; i < sizes.length(); i++) {
-                JSONObject size = sizes.optJSONObject(i);
-                if (size.optInt("width") <= 800 && size.optInt("width") > chosen.optInt("width"))
-                  chosen = size;
-              }
-              image(child(chosen, "photo"), 140, () -> actions(m));
-            });
-    }
+    MediaItem media = MediaItem.from(m);
+    if (media != null)
+      primary((media.spoiler ? "Reveal " : "Open ") + media.label, () -> showMedia(media));
     call(
         obj("getMessageProperties", "chat_id", chat, "message_id", id),
         p -> {
@@ -1184,7 +1461,7 @@ public final class MainActivity extends Activity {
             screen("Send to " + title, () -> stickers(reply));
             stickerImage(s, () -> {});
             primary("Send " + s.optString("emoji"), () -> send(reply, Requests.sticker(s)));
-            button("Cancel", () -> stickers(reply));
+            button("Cancel", this::onBackPressed);
           };
       stickerImage(s, choose);
       button(s.optString("emoji") + "  Select", choose);
@@ -1210,32 +1487,7 @@ public final class MainActivity extends Activity {
     view.setContentDescription("Preview");
     view.setOnClickListener(v -> choose.run());
     list.addView(view, dp(size), dp(size));
-    download(
-        file,
-        path -> {
-          BitmapFactory.Options opts = new BitmapFactory.Options();
-          opts.inJustDecodeBounds = true;
-          BitmapFactory.decodeFile(path, opts);
-          while (Math.max(opts.outWidth, opts.outHeight) / Math.max(1, opts.inSampleSize)
-              > dp(size) * 2) opts.inSampleSize = Math.max(2, opts.inSampleSize * 2);
-          opts.inJustDecodeBounds = false;
-          Bitmap bmp = BitmapFactory.decodeFile(path, opts);
-          if (bmp == null) view.setVisibility(View.GONE);
-          else view.setImageBitmap(bmp);
-        });
-  }
-
-  private void download(JSONObject file, Consumer<String> done) {
-    if (Math.max(file.optLong("size"), file.optLong("expected_size")) > 12_000_000) {
-      toast("File too large for watch");
-      return;
-    }
-    call(
-        obj("downloadFile", "file_id", file.optInt("id"), "priority", 8, "synchronous", true),
-        r -> {
-          JSONObject local = child(r, "local");
-          if (local.optBoolean("is_downloading_completed")) done.accept(local.optString("path"));
-        });
+    images.load(view, file, dp(size));
   }
 
   private void stopAudio() {
@@ -1245,6 +1497,7 @@ public final class MainActivity extends Activity {
     }
   }
 
+  private java.io.File reviewDraft;
   private final VoiceRecorder recorder = new VoiceRecorder();
 
   private void voice() {
@@ -1279,7 +1532,7 @@ public final class MainActivity extends Activity {
                 }
               });
           primary("Stop", this::reviewVoice);
-          button("Discard", this::latest);
+          button("Discard", this::onBackPressed);
         });
   }
 
@@ -1294,26 +1547,22 @@ public final class MainActivity extends Activity {
     }
     java.io.File file = recorder.draft();
     recorder.handedOff();
+    replacePage = true;
     screen(title, this::latest);
-    back =
-        () -> {
-          file.delete();
-          latest();
-        };
+    reviewDraft = file;
     note("Voice note • " + duration + " s");
     button("Play", () -> play(file.getAbsolutePath()));
     primary(
         "Send",
         () -> {
           stopAudio();
-          back = this::latest;
+          reviewDraft = null;
           send(0, Requests.voice(file.getAbsolutePath(), duration));
         });
     button(
         "Discard",
         () -> {
-          file.delete();
-          latest();
+          onBackPressed();
         });
   }
 

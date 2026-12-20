@@ -4,16 +4,17 @@ WearTG is an unofficial, standalone Telegram client for Wear OS 3 and newer (And
 
 ## On the watch
 
-- Turn the crown or swipe vertically to scroll. Tap a screen title to go back when there is a parent screen.
+- Turn the crown or swipe vertically to scroll. Use Back or swipe right from the left edge to return one screen at a time.
 - Search chats, open Saved Messages, or use the menu for the archive, sign-out and media cache. The chat list shows the latest message and unread count.
-- Inside a chat the top buttons open the composer, stickers and chat options. The most recent messages appear first. Tap a bubble to read the full text and see actions. Use **More → Mark as read** to mark the chat read.
+- Chats open at the newest message. Scroll up to load earlier messages in place. Tap the chat title for options, **Message** to type, or **+** for stickers and quick replies. Tap a text bubble or hold a media preview for message actions.
 - Send text using the system keyboard or its dictation feature. Choose an editable quick reply, reply to a message, edit plain text, forward, react, pin or vote in polls. Some actions depend on Telegram permissions.
 - **Delete for me** and **Delete for everyone** use separate TDLib permissions and require confirmation. Telegram may offer just one choice or neither.
 - Send stickers from recent, favorite or installed packs. Tap a sticker to review the destination and confirm. Animated stickers use a static thumbnail when available.
-- View photos, play voice notes, or choose **More → Voice note** to record up to 60 seconds. Grant microphone permission if prompted, tap Record, stop and review, then send or discard. Leaving the recording screen stops and discards the recording.
+- Tap photos to open them. Double-tap, pinch or use rotary input to zoom. Tap a video or voice message to play it. Drag the timeline, skip ten seconds in either direction or use rotary input for five-second steps.
+- Choose **+ → Voice note** to record up to 60 seconds. Grant microphone permission if prompted, tap Record, stop and review, then send or discard. Leaving the recording screen stops and discards the recording.
 - Use chat options for message search, pinned messages, pinning chats and a one-hour mute.
 
-## Self-updates in 0.2.0
+## Self-updates
 
 One APK contains the Telegram client, update settings, scheduler, download verifier and installer. There is no companion app, separate installer app or permanent ADB connection. Signed updates replace the existing package and preserve its private data.
 
@@ -68,5 +69,5 @@ The test script runs host-side request tests against the compiled classes and ch
 - Android backup, cleartext HTTP and screenshots are disabled. The app disables TDLib logging and includes no advertising SDK or analytics service. The network stack is native TDLib. Normal Telegram cloud chats retain Telegram’s cloud-chat security model. Secret chats are disabled.
 - Network access is required. The updater uses network-state access, persistent scheduled jobs, installation permissions and optional notification access. Microphone permission is optional. No contacts or shared storage permission is requested. Sign-out ends the Telegram session. Clear app data in watch settings to erase local configuration.
 - Native TDLib comes from a [third-party Android build](https://github.com/g000sha256/tdl-coroutines). Hash checks pin the bytes, but do not independently verify their source. See [notices](notices/NOTICE.txt). The client has not had an independent security audit.
-- This version focuses on foreground messaging. It lacks background push notifications, calls, stories, multi-account support, general attachment uploads, video playback, full rich text rendering, topic navigation and account registration. Editing converts text to plain text. Some messages show a type label or caption only. Most recent search results are shown first.
+- This version focuses on foreground messaging. It lacks background push notifications, calls, stories, multi-account support, general attachment uploads, full rich text rendering, topic navigation and account registration. Editing converts text to plain text. Some messages show a type label or caption only. Playback depends on watch codecs. GIF images display a still frame. The viewer excludes secret and self-destructing media.
 - This is not a production release. Review [Telegram’s API terms](https://core.telegram.org/api/terms) before distribution.

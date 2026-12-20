@@ -18,3 +18,10 @@ Run on a disposable emulator or a development watch with an existing test accoun
 - On a disposable watch, install an earlier signed version with the one-time setup script. Check that the installer permission is enabled and turn off debugging. Check the stable and beta selectors, release notes, download and install.
 - Use mobile data with Wi-Fi-only enabled, then reconnect to Wi-Fi. Test low battery, off charger, active app and a charging background watch. Check the pending confirmation fallback on a device that requires approval.
 - Verify that the new build preserves the account, chat database and preferences, and schedules the next check. Decline an install and confirm it is not retried until requested or a different release appears.
+
+## Round-screen conversations
+
+- Open a long conversation at its newest message. Scroll up through two history loads with touch and rotary input. Verify the visible message stays anchored, the boundary message is unique and the oldest page has no loading row. Check a short chat and an offline retry.
+- Open a photo, zoom and pan it, then swipe back from the left edge. Check that the same bubble stays in view. Test a spoiler and verify that no preview appears before tapping.
+- Play a video larger than 4 MiB. Scrub past the first downloaded range, use both ten-second buttons and turn the bezel while paused. Test playback after losing connectivity, returning from sleep and receiving an audio interruption.
+- Open a chat, then **+**, then **Quick replies**. Use hardware Back and the edge gesture on successive screens. Verify the sequence returns through **Message**, the same chat and the chat list.

@@ -15,6 +15,7 @@ echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  $json" |
 cp="$json:build/work/classes:$sdk/platforms/android-35/android.jar"
 javac --release 11 -encoding UTF-8 -cp "$cp" -d build/tests tests/*.java
 java -ea -cp "build/tests:$cp" dev.snilend.weartg.RequestTest
+java -ea -cp "build/tests:$cp" dev.snilend.weartg.MediaTest
 "$bt/apksigner" verify "$apk"
 "$bt/zipalign" -c -P 16 4 "$apk"
 "$bt/aapt" dump badging "$apk" > build/badging.txt
