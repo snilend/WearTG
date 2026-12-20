@@ -84,6 +84,7 @@ final class WatchPlayer extends FrameLayout {
   private final Runnable clearHint = () -> hintText("");
 
   private volatile Surface surface;
+  private volatile String lastError = "";
   private Attempt attempt;
   private int generation;
   private int videoWidth;
@@ -617,7 +618,7 @@ final class WatchPlayer extends FrameLayout {
     abandonFocus();
     if (active.source != null) startFullDownload();
     else if (!active.downloaded && file.optInt("id") > 0) startFullDownload();
-    else showError("Unable to play this file");
+    else showError("Unable to play this file" + lastError);
   }
 
   private void startFullDownload() {
@@ -833,6 +834,8 @@ final class WatchPlayer extends FrameLayout {
             });
         player.setOnErrorListener(
             (media, error, extra) -> {
+              android.util.Log.w("WatchPlayer", "MediaPlayer error " + error + "/" + extra);
+              lastError = " (" + error + "/" + extra + ")";
               main.post(() -> failed(this));
               return true;
             });
@@ -840,6 +843,7 @@ final class WatchPlayer extends FrameLayout {
         else player.setDataSource(source);
         if (!stopped) player.prepareAsync();
       } catch (Exception unavailable) {
+        lastError = " (" + unavailable.getClass().getSimpleName() + ")";
         main.post(() -> failed(this));
       }
     }

@@ -164,7 +164,7 @@ final class ChatUI {
 
   LinearLayout top(String heading, boolean home, Runnable left, Runnable right) {
     LinearLayout l = line(false);
-    l.setPadding(d(16), 0, d(16), 0);
+    l.setPadding(d(30), 0, d(30), 0);
     l.addView(
         icon(home ? R.drawable.more : R.drawable.back, home ? "Menu" : "Back", 34, DARK, left),
         d(34),
@@ -193,9 +193,9 @@ final class ChatUI {
   LinearLayout bubble(boolean out) {
     LinearLayout b = line(true);
     b.setGravity(Gravity.START);
-    b.setPadding(d(9), d(6), d(9), d(5));
-    GradientDrawable bg = shape(out ? 0xff086aca : 0xff222226, 17);
-    float r = d(17), s = d(5);
+    b.setPadding(d(11), d(7), d(11), d(6));
+    GradientDrawable bg = shape(out ? 0xff086aca : 0xff222226, 20);
+    float r = d(20), s = d(6);
     bg.setCornerRadii(new float[] {r, r, r, r, out ? s : r, out ? s : r, out ? r : s, out ? r : s});
     b.setBackground(bg);
     return b;
@@ -205,7 +205,7 @@ final class ChatUI {
     boolean audio = media.kind == MediaItem.Kind.AUDIO, photo = media.kind == MediaItem.Kind.PHOTO;
     boolean round = media.kind == MediaItem.Kind.ROUND;
     FrameLayout frame = new FrameLayout(c);
-    frame.setBackground(shape(0xff121b26, round ? 80 : 13));
+    frame.setBackground(shape(0xff121b26, round ? 80 : 16));
     frame.setClipToOutline(true);
     b.addView(
         frame,

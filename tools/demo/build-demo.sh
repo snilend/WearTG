@@ -12,6 +12,7 @@ python3 - "$out/java/dev/snilend/weartg/MainActivity.java" <<'PY'
 import sys,re
 p=sys.argv[1]; s=open(p,encoding='utf-8').read()
 s=s.replace('getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);','')
+s=s.replace('w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);','')
 s=s.replace('if (!km.isDeviceSecure() || km.isDeviceLocked()) {','if (false) {')
 s=s.replace('vault = new Vault(this);','vault = new Vault(this);\n    Telegram.instance().init(this);')
 open(p,'w',encoding='utf-8').write(s)

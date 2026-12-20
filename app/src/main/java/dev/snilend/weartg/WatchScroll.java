@@ -32,6 +32,7 @@ public final class WatchScroll extends ScrollView {
     density = getResources().getDisplayMetrics().density;
     rotaryFactor = ViewConfiguration.get(c).getScaledVerticalScrollFactor();
     setVerticalScrollBarEnabled(false);
+    setClipToPadding(false);
     setHorizontalScrollBarEnabled(false);
     indicator.setStyle(Paint.Style.STROKE);
     indicator.setStrokeWidth(2 * density);
@@ -98,8 +99,9 @@ public final class WatchScroll extends ScrollView {
 
   void shiftForHistory(int pixels) {
     if (animating) targetY += pixels;
-    else super.fling(0);
     scrollBy(0, pixels);
+    // Re-seat the scroller after moving, otherwise a running fling snaps back to old coordinates.
+    if (!animating) super.fling(0);
   }
 
   private int scrollRange() {
@@ -151,89 +153,69 @@ public final class WatchScroll extends ScrollView {
     invalidate();
   }
 
+  private static final java.util.WeakHashMap<View, float[]> CUTS = new java.util.WeakHashMap<>();
+  private static final android.view.ViewOutlineProvider CUT =
+      new android.view.ViewOutlineProvider() {
+        @Override
+        public void getOutline(View v, android.graphics.Outline outline) {
+          float[] c = CUTS.get(v);
+          if (c == null || (c[0] <= .5f && c[1] <= .5f)) {
+            outline.setRect(0, 0, v.getWidth(), v.getHeight());
+            return;
+          }
+          outline.setRoundRect(
+              Math.round(c[0]), 0, Math.round(v.getWidth() - c[1]), v.getHeight(), c[2]);
+        }
+      };
+
+  /**
+   * Official-style edges: rows keep their size and text, but the part that would leave the circle
+   * is cut away along a rounded end that follows the bezel. No scaling, no relayout, so scrolling
+   * stays cheap.
+   */
   private void transformChildren() {
     if (getChildCount() == 0 || !(getChildAt(0) instanceof LinearLayout)) return;
     LinearLayout list = (LinearLayout) getChildAt(0);
-    int count = list.getChildCount();
-    if (count == 0) return;
     boolean round = isRound();
-    float middle = getHeight() * .5f;
-    float radius = Math.max(1, Math.min(getWidth(), getHeight()) * .5f);
-    float contentMiddle = getScrollY() + middle - list.getTop();
-    int anchor = -1;
-    float nearest = Float.MAX_VALUE;
-    for (int i = 0; i < count; i++) {
+    float radius = Math.min(getWidth(), getHeight()) * .5f;
+    float cx = getWidth() * .5f, cy = getHeight() * .5f;
+    float margin = 3 * density;
+    int scroll = getScrollY();
+    for (int i = 0, n = list.getChildCount(); i < n; i++) {
       View v = list.getChildAt(i);
-      if (v.getVisibility() == GONE) continue;
-      float center = (v.getTop() + v.getBottom()) * .5f;
-      float distance = Math.abs(center - contentMiddle);
-      float gapToCenter = Math.max(0, distance - v.getHeight() * .5f);
-      if (gapToCenter < nearest) {
-        nearest = gapToCenter;
-        anchor = i;
+      if (v.getVisibility() == GONE || "keep".equals(v.getTag())) continue;
+      float top = list.getTop() + v.getTop() - scroll, bottom = list.getTop() + v.getBottom() - scroll;
+      if (bottom < -radius * .1f || top > getHeight() + radius * .1f) continue;
+      float[] cut = CUTS.get(v);
+      if (!round) {
+        if (cut != null) {
+          CUTS.remove(v);
+          v.setClipToOutline(false);
+        }
+        continue;
       }
-      float scale = 1;
-      float alpha = 1;
-      if (round && v.getHeight() < getHeight() * .65f) {
-        // Keep the central reading area untouched, including the center of tall messages.
-        float edge = Math.max(0, distance - v.getHeight() * .2f);
-        float progress = clamp((edge / radius - .30f) / .58f);
-        float eased = progress * progress * (3 - 2 * progress);
-        float normalized = Math.min(.98f, edge / radius);
-        float chord = 2 * radius * (float) Math.sqrt(1 - normalized * normalized);
-        float available = chord / Math.max(1, v.getWidth());
-        float edgeScale = Math.max(.81f, Math.min(.86f, available));
-        scale = 1 - eased * (1 - edgeScale);
-        // Follow the bezel gently, then fade the last sliver so nothing pokes past the circle.
-        float outer = Math.min(.99f, (distance + v.getHeight() * .5f) / radius);
-        float fit = (2 * radius * (float) Math.sqrt(1 - outer * outer) - 6 * density)
-            / Math.max(1, v.getWidth());
-        float soft = 1 - (gentle ? .4f : .55f) * (1 - Math.max(gentle ? .92f : .8f, Math.min(1, fit)));
-        scale = Math.min(scale, soft);
-        float fade = clamp((outer - (gentle ? .96f : .92f)) / (gentle ? .04f : .07f));
-        alpha = 1 - fade * fade * (3 - 2 * fade);
+      // Measure a quarter of the way past the row's middle: the physical bezel trims the rest.
+      float far = Math.min(radius * .72f, Math.abs((top + bottom) * .5f - cy) + (bottom - top) * .25f);
+      float half = (float) Math.sqrt(Math.max(0, radius * radius - far * far));
+      float left = list.getLeft() + v.getLeft() + v.getTranslationX();
+      float right = list.getLeft() + v.getRight() + v.getTranslationX();
+      float cap = v.getWidth() * .2f;
+      float inL = Math.min(cap, Math.max(0, cx - half + margin - left));
+      float inR = Math.min(cap, Math.max(0, right - (cx + half - margin)));
+      float r = Math.min(v.getHeight() * .5f, 28 * density);
+      if (cut == null) {
+        cut = new float[3];
+        CUTS.put(v, cut);
+        v.setOutlineProvider(CUT);
+        v.setClipToOutline(true);
       }
-      v.setAlpha(alpha);
-      v.setPivotX(v.getWidth() * .5f);
-      v.setPivotY(v.getHeight() * .5f);
-      v.setScaleX(scale);
-      v.setScaleY(scale);
-      if (!round) v.setTranslationY(0);
+      if (Math.abs(cut[0] - inL) > .5f || Math.abs(cut[1] - inR) > .5f) {
+        cut[0] = inL;
+        cut[1] = inR;
+        cut[2] = (inL > .5f || inR > .5f) ? r : 0;
+        v.invalidateOutline();
+      }
     }
-    if (!round || anchor < 0) return;
-    // Pack scaled rows against their neighbors, retaining only the actual layout margins.
-    // Real View properties keep Android's hit testing and accessibility bounds in sync.
-    View previous = list.getChildAt(anchor);
-    previous.setTranslationY(0);
-    for (int i = anchor + 1; i < count; i++) {
-      View v = list.getChildAt(i);
-      if (v.getVisibility() == GONE) continue;
-      float gap = v.getTop() - previous.getBottom();
-      float top = visualBottom(previous) + gap;
-      v.setTranslationY(top - v.getTop() - lostHalf(v));
-      previous = v;
-    }
-    previous = list.getChildAt(anchor);
-    for (int i = anchor - 1; i >= 0; i--) {
-      View v = list.getChildAt(i);
-      if (v.getVisibility() == GONE) continue;
-      float gap = previous.getTop() - v.getBottom();
-      float bottom = visualTop(previous) - gap;
-      v.setTranslationY(bottom - v.getBottom() + lostHalf(v));
-      previous = v;
-    }
-  }
-
-  private static float lostHalf(View v) {
-    return v.getHeight() * (1 - v.getScaleY()) * .5f;
-  }
-
-  private static float visualTop(View v) {
-    return v.getTop() + v.getTranslationY() + lostHalf(v);
-  }
-
-  private static float visualBottom(View v) {
-    return v.getBottom() + v.getTranslationY() - lostHalf(v);
   }
 
   private static float clamp(float value) {
