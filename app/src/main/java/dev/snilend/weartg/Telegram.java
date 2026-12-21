@@ -42,6 +42,8 @@ final class Telegram {
   JSONObject auth;
   JSONArray folders = new JSONArray();
   Consumer<JSONObject> listener;
+  /** The account's quick reaction, as last reported by the server. */
+  JSONObject defaultReaction;
   /** Background observer (message notifications); sees every unsolicited update. */
   Consumer<JSONObject> observer;
   private boolean parametersSent;
@@ -86,6 +88,7 @@ final class Telegram {
     if (type(event).equals("updateAuthorizationState")) auth = child(event, "authorization_state");
     if (type(event).equals("updateChatFolders") && event.optJSONArray("chat_folders") != null)
       folders = event.optJSONArray("chat_folders");
+    if (type(event).equals("updateDefaultReactionType")) defaultReaction = child(event, "reaction_type");
     if (listener != null) listener.accept(event);
     if (observer != null) observer.accept(event);
   }

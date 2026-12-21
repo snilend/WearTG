@@ -1290,54 +1290,105 @@ public final class MainActivity extends WatchActivity {
     return items;
   }
 
-  /** Long press: a compact popup of reactions, three to a row. */
+  /** Tap: the quick reaction first, then the other reactions this message accepts. */
   private void react(JSONObject m) {
     popupStart();
-    Map<String, JSONObject> items = reactions(m);
-    for (String emoji : new String[] {"👍", "❤", "🔥", "😁", "👏", "😢"})
-      items.putIfAbsent(emoji, new JSONObject());
+    android.app.Dialog mine = popup;
+    call(
+        obj(
+            "getMessageAvailableReactions",
+            "chat_id",
+            chat,
+            "message_id",
+            m.optLong("id"),
+            "row_size",
+            8),
+        available -> {
+          if (popup == mine) reactionGrid(m, available);
+        });
+  }
+
+  private void reactionGrid(JSONObject m, JSONObject available) {
+    Map<String, JSONObject> mineNow = reactions(m);
+    List<String> offered = new ArrayList<>();
+    for (String group : new String[] {"top_reactions", "recent_reactions", "popular_reactions"}) {
+      JSONArray items = available.optJSONArray(group);
+      for (int i = 0; items != null && i < items.length(); i++) {
+        JSONObject item = items.optJSONObject(i);
+        String emoji = child(item, "type").optString("emoji");
+        if (!emoji.isEmpty() && !item.optBoolean("needs_premium") && !offered.contains(emoji))
+          offered.add(emoji);
+      }
+    }
+    boolean failed = type(available).equals("error");
+    if (failed) Collections.addAll(offered, "👍", "❤", "🔥", "😁", "👏", "😢");
+    for (String emoji : mineNow.keySet()) if (!offered.contains(emoji)) offered.add(emoji);
+    if (offered.isEmpty()) {
+      note("Reactions are off here");
+      return;
+    }
+    JSONObject preferred = td.defaultReaction;
+    String quick = preferred == null ? "" : preferred.optString("emoji");
+    if (!offered.contains(quick)) quick = offered.get(0);
+    offered.remove(quick);
+    TextView first = reactionChip(m, quick, mineNow, 34);
+    GradientDrawable ring = (GradientDrawable) first.getBackground();
+    ring.setStroke(dp(2), 0xff87d8ff);
+    LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(dp(62), dp(62));
+    fp.gravity = Gravity.CENTER_HORIZONTAL;
+    fp.bottomMargin = dp(8);
+    list.addView(first, fp);
     LinearLayout row = null;
-    int n = 0;
-    for (Map.Entry<String, JSONObject> entry : items.entrySet()) {
-      String emoji = entry.getKey();
-      boolean chosen = entry.getValue().optBoolean("is_chosen");
-      if (n++ % 3 == 0) {
+    for (int n = 0; n < offered.size() && n < 24; n++) {
+      if (n % 3 == 0) {
         row = design.line(false);
         row.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
         rp.bottomMargin = dp(6);
         list.addView(row, rp);
       }
-      TextView chip = new TextView(this);
-      chip.setText(emoji);
-      Ui.size(chip, 24);
-      chip.setGravity(Gravity.CENTER);
-      GradientDrawable g = new GradientDrawable();
-      g.setShape(GradientDrawable.OVAL);
-      g.setColor(chosen ? 0xff189af7 : 0xff2c2c31);
-      chip.setBackground(g);
-      chip.setContentDescription((chosen ? "Remove " : "") + emoji);
-      chip.setOnClickListener(
-          v ->
-              call(
-                  obj(
-                      chosen ? "removeMessageReaction" : "addMessageReaction",
-                      "chat_id",
-                      chat,
-                      "message_id",
-                      m.optLong("id"),
-                      "reaction_type",
-                      obj("reactionTypeEmoji", "emoji", emoji),
-                      "update_recent_reactions",
-                      true),
-                  r -> {
-                    dismissPopup();
-                    latest();
-                  }));
       LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(46), dp(46));
       cp.leftMargin = cp.rightMargin = dp(3);
-      row.addView(chip, cp);
+      row.addView(reactionChip(m, offered.get(n), mineNow, 24), cp);
     }
+  }
+
+  private TextView reactionChip(
+      JSONObject m, String emoji, Map<String, JSONObject> mineNow, int size) {
+    boolean chosen = mineNow.containsKey(emoji) && mineNow.get(emoji).optBoolean("is_chosen");
+    TextView chip = new TextView(this);
+    chip.setText(emoji);
+    Ui.size(chip, size);
+    chip.setGravity(Gravity.CENTER);
+    GradientDrawable g = new GradientDrawable();
+    g.setShape(GradientDrawable.OVAL);
+    g.setColor(chosen ? 0xff189af7 : 0xff2c2c31);
+    chip.setBackground(g);
+    chip.setContentDescription((chosen ? "Remove " : "") + emoji);
+    chip.setOnClickListener(
+        v -> {
+          JSONObject request =
+              obj(
+                  chosen ? "removeMessageReaction" : "addMessageReaction",
+                  "chat_id",
+                  chat,
+                  "message_id",
+                  m.optLong("id"),
+                  "reaction_type",
+                  obj("reactionTypeEmoji", "emoji", emoji));
+          if (!chosen)
+            try {
+              request.put("update_recent_reactions", true);
+            } catch (JSONException impossible) {
+            }
+          call(
+              request,
+              r -> {
+                dismissPopup();
+                latest();
+              });
+        });
+    return chip;
   }
 
   private void updates() {
@@ -1477,6 +1528,29 @@ public final class MainActivity extends WatchActivity {
     renderHistory(before, query);
   }
 
+  /** Set while opening the page around one message, so it is included and scrolled to. */
+  private long focusMessage;
+
+  private void jumpTo(long id) {
+    View row = rows.get(id);
+    if (row != null && row.getParent() == list) {
+      reveal(row, true);
+      return;
+    }
+    focusMessage = id;
+    history(id, "");
+  }
+
+  private void reveal(View row, boolean smooth) {
+    Rect at = new Rect(0, 0, row.getWidth(), row.getHeight());
+    ((ViewGroup) scroll.getChildAt(0)).offsetDescendantRectToMyCoords(row, at);
+    int y = Math.max(0, at.centerY() - scroll.getHeight() / 2);
+    if (smooth) scroll.smoothScrollTo(0, y);
+    else scroll.scrollTo(0, y);
+    row.setBackground(design.shape(0x552b95e9, 16));
+    ui.postDelayed(() -> row.setBackground(null), 1400);
+  }
+
   private boolean atBottom() {
     return list.getHeight() - scroll.getHeight() - scroll.getScrollY() < dp(24);
   }
@@ -1592,6 +1666,8 @@ public final class MainActivity extends WatchActivity {
           head.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), dp(24), dp(24));
           checkWriteRights(info, target, style, writeParts);
         });
+    long focus = focusMessage;
+    focusMessage = 0;
     TextView status = note("Loading…");
     pendingRows.clear();
     rows.clear();
@@ -1612,7 +1688,7 @@ public final class MainActivity extends WatchActivity {
           JSONArray unseen = new JSONArray();
           for (int i = count - 1; i >= 0; i--) {
             JSONObject m = messages.optJSONObject(i);
-            if (m != null && m.optLong("id") != before) add(messageRow(m));
+            if (m != null && (focus != 0 || m.optLong("id") != before)) add(messageRow(m));
             if (live && m != null && !m.optBoolean("is_outgoing") && unseen.length() < 50)
               unseen.put(m.optLong("id"));
           }
@@ -1631,7 +1707,9 @@ public final class MainActivity extends WatchActivity {
                   new ViewTreeObserver.OnPreDrawListener() {
                     public boolean onPreDraw() {
                       current.getViewTreeObserver().removeOnPreDrawListener(this);
-                      current.scrollTo(0, current.getChildAt(0).getHeight());
+                      View target = focus == 0 ? null : rows.get(focus);
+                      if (target != null && current == scroll) reveal(target, false);
+                      else current.scrollTo(0, current.getChildAt(0).getHeight());
                       if (live && count > 0 && current == scroll) {
                         HistoryLoader loader =
                             new HistoryLoader(
@@ -1662,7 +1740,7 @@ public final class MainActivity extends WatchActivity {
                     "limit",
                     12,
                     "offset",
-                    0,
+                    focus == 0 ? 0 : -6,
                     "only_local",
                     !network[0]),
                 handler);
@@ -2163,6 +2241,13 @@ public final class MainActivity extends WatchActivity {
         qp.topMargin = dp(1);
       }
       bubble.addView(quote, qp);
+      long original = replyTo.optLong("message_id");
+      long originalChat = replyTo.optLong("chat_id");
+      if (original != 0 && (originalChat == 0 || originalChat == m.optLong("chat_id"))) {
+        quote.setContentDescription("Go to the replied message");
+        quote.setOnClickListener(v -> jumpTo(original));
+        quote.setOnLongClickListener(v -> bubble.performLongClick());
+      }
     }
     String body = media == null ? describe(m) : child(content, "caption").optString("text");
     int mediaAt = -1;
@@ -2240,16 +2325,10 @@ public final class MainActivity extends WatchActivity {
       if (media != null) clock.setPadding(dp(7), 0, dp(7), dp(2));
       bubble.addView(clock, -1, -2);
     }
-    bubble.setOnClickListener(
-        v -> {
-          if (media != null) showMedia(media);
-          else if (locationOf(content) != null) locationScreen(m);
-          else actions(m);
-        });
-    bubble.setOnClickListener(v -> actions(m));
+    bubble.setOnClickListener(v -> react(m));
     bubble.setOnLongClickListener(
         v -> {
-          react(m);
+          actions(m);
           return true;
         });
     int width =
@@ -3111,11 +3190,25 @@ public final class MainActivity extends WatchActivity {
     images.load(view, file, dp(size));
   }
 
+  private Runnable audioStopped;
+
+  private void listening(TextView tile, boolean playing) {
+    tile.setText(playing ? "Stop" : "Play");
+    tile.setCompoundDrawables(
+        Tiles.badge(this, playing ? R.drawable.stop : R.drawable.play_media, 0xff2b95e9),
+        null,
+        null,
+        null);
+  }
+
   private void stopAudio() {
     if (player != null) {
       player.release();
       player = null;
     }
+    Runnable then = audioStopped;
+    audioStopped = null;
+    if (then != null) then.run();
   }
 
   private java.io.File reviewDraft;
@@ -3176,7 +3269,24 @@ public final class MainActivity extends WatchActivity {
     screen(title, this::latest);
     reviewDraft = file;
     note("Voice note • " + duration + " s");
-    iconTile(R.drawable.play_media, 0xff2b95e9, "Play", Color.WHITE, PANEL, () -> play(file.getAbsolutePath()));
+    TextView[] listen = new TextView[1];
+    listen[0] =
+        iconTile(
+            R.drawable.play_media,
+            0xff2b95e9,
+            "Play",
+            Color.WHITE,
+            PANEL,
+            () -> {
+              if (player != null) {
+                stopAudio();
+                return;
+              }
+              play(file.getAbsolutePath());
+              if (player == null) return;
+              listening(listen[0], true);
+              audioStopped = () -> listening(listen[0], false);
+            });
     iconTile(
         R.drawable.send,
         0xff189af7,

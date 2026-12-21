@@ -46,6 +46,8 @@ final class Telegram {
           .put(obj("chatFolderInfo", "id", 5, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Work"))))
           .put(obj("chatFolderInfo", "id", 6, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Family"))));
   Consumer<JSONObject> listener, observer;
+  /** The account's quick reaction, as last reported by the server. */
+  JSONObject defaultReaction;
   private Context ctx;
   private int sequence = 100;
   private final List<JSONObject> outgoing = new ArrayList<>();
@@ -124,6 +126,7 @@ final class Telegram {
   }
 
   void send(JSONObject q, Consumer<JSONObject> cb) {
+    defaultReaction = obj("reactionTypeEmoji", "emoji", "🔥");
     String kind = type(q);
     calls.merge(kind, 1, Integer::sum);
     JSONObject r = obj("ok");
@@ -168,6 +171,12 @@ final class Telegram {
       case "getContacts":
         r = obj("users", "user_ids", new JSONArray().put(1).put(2).put(4).put(6).put(7).put(8), "total_count", 6);
         break;
+      case "getMessageAvailableReactions":
+        JSONArray top = new JSONArray();
+        for (String e : new String[] {"👍", "❤", "🔥", "🎉", "🤔", "😁", "😢"})
+          top.put(obj("availableReaction", "type", obj("reactionTypeEmoji", "emoji", e), "needs_premium", false));
+        r = obj("availableReactions", "top_reactions", top);
+        break;
       case "getMessageProperties":
         r = obj("messageProperties", "can_be_replied", true, "can_be_deleted_only_for_self", true, "can_be_forwarded", true, "can_be_edited", false);
         break;
@@ -177,6 +186,12 @@ final class Telegram {
         JSONArray page = new JSONArray();
         int limit = q.optInt("limit", 25);
         boolean started = from == 0;
+        if (q.optInt("offset") < 0)
+          for (int k = 0; k < all.length(); k++)
+            if (all.optJSONObject(k).optLong("id") == from) {
+              from = all.optJSONObject(Math.max(0, k + q.optInt("offset") - 1)).optLong("id");
+              break;
+            }
         for (int k = 0; k < all.length() && page.length() < limit; k++) {
           JSONObject m = all.optJSONObject(k);
           if (started) page.put(m);

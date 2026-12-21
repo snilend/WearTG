@@ -16,6 +16,7 @@ import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.view.GestureDetector;
 import android.graphics.drawable.RippleDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -144,7 +145,6 @@ final class WatchPlayer extends FrameLayout {
       video = null;
     } else {
       setContentDescription("Show playback controls");
-      setOnClickListener(v -> toggleControls());
       video = new TextureView(activity);
       video.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
       addView(video, new LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER));
@@ -197,7 +197,7 @@ final class WatchPlayer extends FrameLayout {
               GradientDrawable.Orientation.TOP_BOTTOM,
               new int[] {0xd9000000, 0x66000000, 0x44000000, 0xe6000000}));
     }
-    if (!audioOnly) controls.setOnClickListener(v -> toggleControls());
+    if (!audioOnly) zoomGestures(activity);
     addView(controls, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
     header = new LinearLayout(activity);
@@ -550,6 +550,85 @@ final class WatchPlayer extends FrameLayout {
     backward.setEnabled(prepared && duration > 0);
     forward.setEnabled(prepared && duration > 0);
     scrubber.setEnabled(prepared && duration > 0);
+  }
+
+  private static final float MAX_ZOOM = 5;
+  private float zoom = 1f, panX, panY;
+
+  /** Tap shows the controls, double tap or pinch zooms the picture, a drag moves it. */
+  private void zoomGestures(Activity activity) {
+    Pinch pinch =
+        new Pinch(
+            new Pinch.Target() {
+              @Override
+              public void zoom(float factor, float x, float y) {
+                zoomAt(factor, x, y);
+              }
+
+              @Override
+              public void pan(float dx, float dy) {
+                panBy(dx, dy);
+              }
+            });
+    GestureDetector taps =
+        new GestureDetector(
+            activity,
+            new GestureDetector.SimpleOnGestureListener() {
+              @Override
+              public boolean onDown(MotionEvent e) {
+                return true;
+              }
+
+              @Override
+              public boolean onSingleTapConfirmed(MotionEvent e) {
+                toggleControls();
+                return true;
+              }
+
+              @Override
+              public boolean onDoubleTap(MotionEvent e) {
+                zoomAt(zoom > 1.01f ? 1f / zoom : 2.5f, e.getX(), e.getY());
+                return true;
+              }
+
+              @Override
+              public boolean onScroll(MotionEvent down, MotionEvent move, float dx, float dy) {
+                if (!pinch.active) panBy(-dx, -dy);
+                return true;
+              }
+            });
+    OnTouchListener touch =
+        (view, event) -> {
+          pinch.onTouch(event);
+          taps.onTouchEvent(event);
+          return true;
+        };
+    setOnTouchListener(touch);
+    controls.setOnTouchListener(touch);
+  }
+
+  private void zoomAt(float factor, float x, float y) {
+    if (!Float.isFinite(factor) || factor <= 0f) return;
+    float next = Math.max(1f, Math.min(MAX_ZOOM, zoom * factor));
+    float ratio = next / zoom;
+    float offsetX = x - getWidth() / 2f, offsetY = y - getHeight() / 2f;
+    panX = offsetX + (panX - offsetX) * ratio;
+    panY = offsetY + (panY - offsetY) * ratio;
+    zoom = next;
+    panBy(0, 0);
+  }
+
+  private void panBy(float dx, float dy) {
+    if (video == null) return;
+    float view = Math.min(getWidth(), getHeight()) * (round ? 0.707107f : 1f);
+    float maxX = Math.max(0f, (video.getWidth() * zoom - view) / 2f);
+    float maxY = Math.max(0f, (video.getHeight() * zoom - view) / 2f);
+    panX = zoom <= 1f ? 0 : Math.max(-maxX, Math.min(maxX, panX + dx));
+    panY = zoom <= 1f ? 0 : Math.max(-maxY, Math.min(maxY, panY + dy));
+    video.setScaleX(zoom);
+    video.setScaleY(zoom);
+    video.setTranslationX(panX);
+    video.setTranslationY(panY);
   }
 
   private void toggleControls() {

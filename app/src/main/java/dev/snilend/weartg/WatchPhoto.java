@@ -12,7 +12,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -181,11 +180,10 @@ final class WatchPhoto extends FrameLayout {
     private final RectF bounds = new RectF();
     private final boolean round;
     private final GestureDetector taps;
-    private final ScaleGestureDetector pinch;
+    private final Pinch pinch;
     private Bitmap bitmap;
-    private float baseScale = 1f, zoom = 1f, panX, panY, focusX, focusY;
-    private boolean pinched;
-
+    private float baseScale = 1f, zoom = 1f, panX, panY;
+    
     PhotoCanvas(Activity activity) {
       super(activity);
       round = getResources().getConfiguration().isScreenRound();
@@ -207,35 +205,24 @@ final class WatchPhoto extends FrameLayout {
 
                 @Override
                 public boolean onScroll(MotionEvent down, MotionEvent move, float dx, float dy) {
-                  if (pinched || zoom <= 1f) return false;
+                  if (pinch.active || zoom <= 1f) return false;
                   pan(-dx, -dy);
                   return true;
                 }
               });
       pinch =
-          new ScaleGestureDetector(
-              activity,
-              new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+          new Pinch(
+              new Pinch.Target() {
                 @Override
-                public boolean onScaleBegin(ScaleGestureDetector detector) {
-                  pinched = bitmap != null;
-                  focusX = detector.getFocusX();
-                  focusY = detector.getFocusY();
-                  return pinched;
+                public void zoom(float factor, float x, float y) {
+                  zoomAt(factor, x, y);
                 }
 
                 @Override
-                public boolean onScale(ScaleGestureDetector detector) {
-                  float nextX = detector.getFocusX();
-                  float nextY = detector.getFocusY();
-                  zoomAt(detector.getScaleFactor(), focusX, focusY);
-                  if (zoom > 1f) pan(nextX - focusX, nextY - focusY);
-                  focusX = nextX;
-                  focusY = nextY;
-                  return true;
+                public void pan(float dx, float dy) {
+                  if (zoom > 1f) PhotoCanvas.this.pan(dx, dy);
                 }
               });
-      pinch.setQuickScaleEnabled(false);
     }
 
     void setBitmap(Bitmap value) {
@@ -279,8 +266,7 @@ final class WatchPhoto extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
       if (bitmap == null) return super.onTouchEvent(event);
-      if (event.getActionMasked() == MotionEvent.ACTION_DOWN) pinched = false;
-      pinch.onTouchEvent(event);
+      pinch.onTouch(event);
       taps.onTouchEvent(event);
       return true;
     }
