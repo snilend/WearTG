@@ -660,6 +660,10 @@ public final class MainActivity extends WatchActivity {
       return;
     }
     if (!ready) return;
+    if (kind.equals("updateChatFolders")) {
+      refreshFolderBar();
+      return;
+    }
     if (kind.equals("updateMessageSendSucceeded")) {
       JSONObject body = child(child(event, "message"), "content");
       if (type(body).equals("messageVoiceNote")) {
@@ -1008,7 +1012,9 @@ public final class MainActivity extends WatchActivity {
       if (design != null) {
         homeChrome(search, null);
         // The folders are the first item of the list, right above the first chat.
+        folderReload = reload;
         View strip = folderStrip(reload);
+        folderBar = strip;
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(32));
         sp.leftMargin = sp.rightMargin = dp(14);
         sp.bottomMargin = dp(6);
@@ -1121,6 +1127,21 @@ public final class MainActivity extends WatchActivity {
   }
 
   /** Folder tabs above the chat list: "All chats" plus the user's Telegram folders. */
+  private View folderBar;
+  private Runnable folderReload;
+
+  /** Folders arrive from Telegram after the list is first shown: rebuild the selector in place. */
+  private void refreshFolderBar() {
+    View old = folderBar;
+    if (old == null || folderReload == null || !(old.getParent() instanceof LinearLayout)) return;
+    LinearLayout host = (LinearLayout) old.getParent();
+    int at = host.indexOfChild(old);
+    ViewGroup.LayoutParams lp = old.getLayoutParams();
+    host.removeViewAt(at);
+    folderBar = folderStrip(folderReload);
+    host.addView(folderBar, at, lp);
+  }
+
   private View folderStrip(Runnable reload) {
     // One folder at a time in the centre with arrows either side; a swipe near the middle of
     // the screen does the same. Order: Archive, All, then the user's folders.
