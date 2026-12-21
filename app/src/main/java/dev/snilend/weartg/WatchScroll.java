@@ -239,6 +239,7 @@ public final class WatchScroll extends ScrollView {
   private void transformChildren() {
     if (flat || getChildCount() == 0 || !(getChildAt(0) instanceof LinearLayout)) return;
     LinearLayout list = (LinearLayout) getChildAt(0);
+    list.setClipChildren(false);
     boolean round = isRound();
     float radius = Math.min(getWidth(), getHeight()) * .5f;
     float cx = getWidth() * .5f, cy = getHeight() * .5f;
@@ -250,6 +251,7 @@ public final class WatchScroll extends ScrollView {
       if (row.getVisibility() == GONE || "keep".equals(row.getTag())) continue;
       View v = MODULES.containsKey(row) ? MODULES.get(row) : row;
       if (v == null) v = row;
+      if (row instanceof ViewGroup) ((ViewGroup) row).setClipChildren(false);
       Entry e = new Entry();
       e.v = v;
       e.row = row;
@@ -326,14 +328,11 @@ public final class WatchScroll extends ScrollView {
       previousEdge = bottom - e.s * e.h;
       previousOriginal = e.oy;
     }
-    // Pass 3: apply, trimming whatever still crosses the bezel into an arch.
+    // Pass 3: apply.
     for (Entry e : items) {
       View v = e.v;
       float w = e.w, h = e.h, sc = e.s, shift = e.shift;
       float mx = e.ox + w * .5f, my = e.oy + h * .5f;
-      float r = Math.min(h * .5f, 24 * density);
-      float allow = edge - r * .3f;
-      Arch arch = ARCHES.get(v);
       View mate = COMPANIONS.get(e.row);
       if (mate != null) {
         mate.setPivotX(mate.getWidth() * .5f);
@@ -349,49 +348,23 @@ public final class WatchScroll extends ScrollView {
         v.setScaleY(sc);
       }
       if (v.getTranslationY() != shift) v.setTranslationY(shift);
-      if (fits(mx, my + shift, w * sc, h * sc, cx, cy, allow)) {
-        if (arch != null && arch.cut) {
-          arch.cut = false;
-          v.setClipToOutline(false);
-          v.invalidateOutline();
-        }
-        continue;
+      // Pure scaling: modules never change shape or get cropped by a mask.
+      Arch arch = ARCHES.get(v);
+      if (arch != null && arch.cut) {
+        arch.cut = false;
+        v.setClipToOutline(false);
+        v.invalidateOutline();
       }
-      if (arch == null) {
-        arch = new Arch();
-        ARCHES.put(v, arch);
-        v.setOutlineProvider(ARCH);
-      }
-      // Local coordinates of the screen circle: L = centre + (P - moduleCentre - shift) / s.
-      float lr = r / sc;
-      float lcx = w * .5f + (cx - mx) / sc, lcy = h * .5f + (cy - my - shift) / sc;
-      shrunk.reset();
-      shrunk.addRect(lr, lr, w - lr, h - lr, android.graphics.Path.Direction.CW);
-      disc.reset();
-      disc.addCircle(lcx, lcy, Math.max(1, edge / sc - lr), android.graphics.Path.Direction.CW);
-      arch.path.reset();
-      if (shrunk.op(disc, android.graphics.Path.Op.INTERSECT) && !shrunk.isEmpty()) {
-        outline.setStyle(Paint.Style.STROKE);
-        outline.setStrokeWidth(2 * lr);
-        outline.setStrokeJoin(Paint.Join.ROUND);
-        band.reset();
-        outline.getFillPath(shrunk, band);
-        arch.path.set(shrunk);
-        arch.path.op(band, android.graphics.Path.Op.UNION);
-      }
-      arch.cut = !arch.path.isEmpty();
-      v.setClipToOutline(arch.cut);
-      v.invalidateOutline();
     }
   }
 
-  private static final float MIN_SCALE = .3f;
+  private static final float MIN_SCALE = .22f;
   private static final float CURVE_MIN = .55f;
 
   private static boolean fitsContent(
       float mx, float my, float w, float h, float s, float towards,
       float cx, float cy, float edge, float density) {
-    float pad = Math.min(8 * density * s, Math.min(w, h) * s * .2f);
+    float pad = 0; // the whole module, not just its content, must sit inside the bezel
     float centre = my + (1 - s) * h * .5f * towards;
     return fits(mx, centre, w * s - 2 * pad, h * s - 2 * pad, cx, cy, edge);
   }

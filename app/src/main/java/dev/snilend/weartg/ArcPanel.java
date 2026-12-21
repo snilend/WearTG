@@ -22,6 +22,7 @@ final class ArcPanel extends View {
   static final float BOTTOM_HALF = 20; // centre-line half sweep, degrees
 
   private final boolean top;
+  private final boolean avatar;
   private float topHalf = 20, avatarAt, textFrom, groupEnd;
   private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -34,7 +35,12 @@ final class ArcPanel extends View {
   private boolean down;
 
   ArcPanel(Context c, boolean top, String label) {
+    this(c, top, label, true);
+  }
+
+  ArcPanel(Context c, boolean top, String label, boolean avatar) {
     super(c);
+    this.avatar = avatar;
     this.top = top;
     this.label = label;
     unit = Ui.unit(c);
@@ -43,7 +49,7 @@ final class ArcPanel extends View {
     band.setStrokeWidth(THICK * unit);
     band.setColor(0xf0242428);
     text.setColor(top ? 0xffffffff : 0xffd0d0d6);
-    text.setTextSize((top ? 13 : 12) * unit);
+    text.setTextSize((top ? 11.5f : 12) * unit);
     text.setTypeface(top ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     if (top) fitToTitle();
   }
@@ -59,10 +65,10 @@ final class ArcPanel extends View {
     float width = text.measureText(fit, 0, fit.length()) / unit;
     float base = orbit(getContext()) - text.getTextSize() * .36f;
     float textDeg = (float) Math.toDegrees(width * unit / base);
-    float group = (deg(24 + 5) + textDeg) / 2;
+    float group = ((avatar ? deg(24 + 5) : deg(6)) + textDeg) / 2;
     topHalf = Math.max(10, group - deg(10));
     avatarAt = -group + deg(12);
-    textFrom = -group + deg(29);
+    textFrom = -group + (avatar ? deg(29) : deg(3));
     groupEnd = group + deg(4);
   }
 

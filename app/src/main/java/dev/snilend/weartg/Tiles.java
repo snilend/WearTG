@@ -67,7 +67,7 @@ final class Tiles {
     t.setTag(new Look(bg == 0xff202024 ? PANEL : bg));
     int at = list.indexOfChild(t);
     View before = at > 0 ? list.getChildAt(at - 1) : null;
-    boolean joined = before != null && before.getTag() instanceof Look;
+    boolean joined = false; // every tile keeps its own full shape and the same gap
     if (joined) {
       shape(c, (TextView) before, ((Look) before.getTag()).topBig, false);
       ((LinearLayout.LayoutParams) before.getLayoutParams()).bottomMargin = Ui.px(c, 2);

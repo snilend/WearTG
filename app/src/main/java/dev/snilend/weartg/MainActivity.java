@@ -276,22 +276,13 @@ public final class MainActivity extends WatchActivity {
     int inset = Math.round(getResources().getDisplayMetrics().widthPixels * .052f / Ui.unit(this));
     list.setPadding(dp(inset), dp(inset + 6), dp(inset), dp(40));
     scroll.addView(list);
+    boolean banded = heading != null && parent != null && design != null;
     setContentView(scroll);
     if (animate && parent != null) transition(scroll, 1);
     if (heading == null) return;
-    if (parent != null && design != null) {
-      LinearLayout bar = design.line(false);
-      bar.setPadding(dp(9), 0, dp(9), 0);
-      bar.setTag("keep");
-      bar.addView(
-          design.icon(R.drawable.back, "Back", 32, ChatUI.DARK, this::onBackPressed),
-          dp(32),
-          dp(32));
-      design.gap(bar, 6);
-      TextView header = design.text(heading, 16, Color.WHITE, true);
-      header.setOnClickListener(v -> onBackPressed());
-      bar.addView(header, design.stretch());
-      add(bar);
+    if (banded) {
+      list.setPadding(dp(inset), dp(46), dp(inset), dp(40));
+      setContentView(band(heading, backMark(), 0, null, null, true));
     } else {
       TextView header = label(heading, 18, SKY);
       header.setTypeface(Typeface.DEFAULT_BOLD);
@@ -299,6 +290,45 @@ public final class MainActivity extends WatchActivity {
       header.setEllipsize(TextUtils.TruncateAt.END);
       if (parent != null) header.setOnClickListener(v -> onBackPressed());
     }
+  }
+
+  /** Curved title band over a page: round mark at the left end, title bent along the band, optional round action at the right. */
+  private FrameLayout band(String label, View mark, int action, String actionName, Runnable run, boolean avatar) {
+    android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
+    FrameLayout root;
+    if (holder instanceof FrameLayout && "wt-root".equals(holder.getTag())) root = (FrameLayout) holder;
+    else {
+      root = new FrameLayout(this);
+      if (holder != null) holder.removeView(scroll);
+      root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+      root.setTag("wt-root");
+    }
+    root.addView(shade(true), new FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP));
+    ArcPanel title = new ArcPanel(this, true, label, avatar);
+    root.addView(title, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+    if (mark != null) {
+      PointF at = ArcPanel.at(this, true, title.avatarDegrees());
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
+      lp.leftMargin = Math.round(at.x - dp(12));
+      lp.topMargin = Math.round(at.y - dp(12));
+      root.addView(mark, lp);
+    }
+    if (action != 0) {
+      PointF at = ArcPanel.at(this, true, 48);
+      ImageButton b = design.icon(action, actionName, 28, 0xff3a3a40, run);
+      ringed(b);
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP | Gravity.START);
+      lp.leftMargin = Math.round(at.x - dp(14));
+      lp.topMargin = Math.round(at.y - dp(14));
+      root.addView(b, lp);
+    }
+    return root;
+  }
+
+  private ImageButton backMark() {
+    ImageButton b = design.icon(R.drawable.back, "Back", 24, 0xff3a3a40, this::onBackPressed);
+    ringed(b);
+    return b;
   }
 
   /** Floats a view over the top of the current scrolling page, keeping the page restorable. */
@@ -1185,7 +1215,8 @@ public final class MainActivity extends WatchActivity {
 
   /** A settings row: round coloured badge, title and an optional grey caption. */
   private TextView menuRow(int icon, int color, String title, String caption, Runnable action) {
-    TextView t = Tiles.valueTile(this, list, title, caption, action);
+    TextView t = Tiles.tile(this, list, title, 0xffffffff, 0xff202024, action);
+    t.setGravity(Gravity.CENTER_VERTICAL);
     t.setCompoundDrawablePadding(dp(10));
     t.setCompoundDrawables(Tiles.badge(this, icon, color), null, null, null);
     return t;
@@ -1201,11 +1232,10 @@ public final class MainActivity extends WatchActivity {
     list.setPadding(dp(14), dp(30), dp(14), dp(40));
     TextView menuTitle = label("Settings", 18, SKY);
     menuTitle.setTypeface(Typeface.DEFAULT_BOLD);
-    menuRow(R.drawable.saved, 0xff2b95e9, "Saved Messages", "Notes to yourself", this::saved);
-    gap(8);
+    menuRow(R.drawable.saved, 0xff2b95e9, "Saved Messages", null, this::saved);
     boolean on = NotifyService.enabled(this);
     TextView alerts =
-        menuRow(R.drawable.bell, 0xfff0932b, "Notifications", on ? "On" : "Off", null);
+        menuRow(R.drawable.bell, 0xfff0932b, "Notifications", null, null);
     boolean[] state = {on};
     alerts.setCompoundDrawablePadding(dp(10));
     alerts.setCompoundDrawables(
@@ -1226,14 +1256,13 @@ public final class MainActivity extends WatchActivity {
         R.drawable.refresh,
         0xff34c38f,
         "Updates",
-        "WearTG " + Updates.installed(this).versionName,
+        null,
         this::updates);
-    gap(8);
     menuRow(
         R.drawable.logout,
         0xffe5484d,
         "Sign out",
-        "Telegram account",
+        null,
         () ->
             confirm(
                 "End this Telegram session?",
