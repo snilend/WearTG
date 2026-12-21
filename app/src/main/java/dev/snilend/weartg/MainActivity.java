@@ -1977,7 +1977,12 @@ public final class MainActivity extends WatchActivity {
                 }
               } catch (RuntimeException ignored) {
               }
-              name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+              int dot = name.lastIndexOf('.');
+              String ext =
+                  dot > 0 && name.length() - dot <= 6
+                      ? name.substring(dot).replaceAll("[^A-Za-z0-9.]", "")
+                      : "";
+              name = "attach-" + System.currentTimeMillis() + ext;
               if (size > MAX_FILE) {
                 ui.post(() -> toast("File is too large for the watch (50 MB max)"));
                 return;
