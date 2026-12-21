@@ -2069,6 +2069,27 @@ public final class MainActivity extends WatchActivity {
       channel.setEllipsize(TextUtils.TruncateAt.END);
       bubble.addView(channel, -1, -2);
     }
+    JSONObject replyTo = child(m, "reply_to");
+    if (type(replyTo).equals("messageReplyToMessage") && !bare) {
+      String said = describe(replyTo);
+      if (said.isEmpty()) said = "Reply";
+      TextView quote = design.text("↩ " + said, 10, 0xffa9c9ea, false);
+      quote.setSingleLine(true);
+      quote.setEllipsize(TextUtils.TruncateAt.END);
+      GradientDrawable bar = new GradientDrawable();
+      bar.setColor(out ? 0x33ffffff : 0x22ffffff);
+      bar.setCornerRadius(dp(6));
+      quote.setBackground(bar);
+      quote.setPadding(dp(6), dp(2), dp(6), dp(2));
+      LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(-1, -2);
+      qp.bottomMargin = dp(3);
+      if (media != null) {
+        qp.leftMargin = dp(3);
+        qp.rightMargin = dp(3);
+        qp.topMargin = dp(1);
+      }
+      bubble.addView(quote, qp);
+    }
     String body = media == null ? describe(m) : child(content, "caption").optString("text");
     int mediaAt = -1;
     if (media != null) {
@@ -2569,7 +2590,7 @@ public final class MainActivity extends WatchActivity {
           setContentView(contentOf(scroll));
           current.setVisibility(View.VISIBLE);
           if (type(r).equals("error")) toast("Check chat before retrying • " + r.optInt("code"));
-          else if (sending && threadBelow()) historyStack.pop().restore();
+          else if (sending && threadBelow() && !hadReply) historyStack.pop().restore();
           else latest();
         });
   }

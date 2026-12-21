@@ -103,7 +103,9 @@ final class Telegram {
     long id = 40;
     for (int i = 0; i < 22; i++, id++) {
       JSONObject body = i == 19 ? photo : i == 9 ? venue : i == 20 ? voice : i == 17 ? note : i == 15 ? place : text(words[i % words.length]);
-      asc.add(msg(chat, id, i % 3 == 1, 1 + i % 4, body));
+      JSONObject one = msg(chat, id, i % 3 == 1, 1 + i % 4, body);
+      if (i == 21) try { one.put("reply_to", obj("messageReplyToMessage", "message_id", 41, "content", text("Made it to the lake!"))); } catch (Exception e) { }
+      asc.add(one);
     }
     asc.addAll(outgoing);
     JSONArray newestFirst = new JSONArray();
