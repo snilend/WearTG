@@ -61,4 +61,13 @@ final class Requests {
             "waveform",
             ""));
   }
+
+  static JSONObject document(String path) {
+    return obj(
+        "inputMessageDocument",
+        "document",
+        obj("inputFileLocal", "path", path),
+        "disable_content_type_detection",
+        false);
+  }
 }

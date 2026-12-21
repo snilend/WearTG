@@ -673,6 +673,15 @@ public final class MainActivity extends WatchActivity {
           file.delete();
       }
     }
+    if (kind.equals("updateMessageSendSucceeded")) {
+      JSONObject body = child(child(event, "message"), "content");
+      if (type(body).equals("messageDocument")) {
+        java.io.File sent =
+            new java.io.File(child(child(child(body, "document"), "document"), "local").optString("path"));
+        java.io.File parent = sent.getParentFile();
+        if (parent != null && parent.equals(new java.io.File(getCacheDir(), "attach"))) sent.delete();
+      }
+    }
     if (kind.equals("updateMessageSendFailed")) toast("Message failed to send");
     if (chat != 0 && applyInPlace(kind, event)) return;
     // An open conversation is updated in place; rebuilding it on read/last-message updates made the
@@ -1793,10 +1802,78 @@ public final class MainActivity extends WatchActivity {
     button("Message actions", () -> actions(m));
   }
 
+  private static final int PICK_FILE = 31;
+  private static final long MAX_FILE = 50L << 20;
+
+  /** Opens the system file picker; the chosen file is copied to the app cache and sent as a document. */
+  private void pickFile() {
+    Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+    try {
+      startActivityForResult(intent, PICK_FILE);
+    } catch (RuntimeException e) {
+      toast("No file picker on this watch");
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request != PICK_FILE || result != RESULT_OK || data == null || data.getData() == null) return;
+    android.net.Uri uri = data.getData();
+    long target = chat, reply = replyId;
+    toast("Preparing file…");
+    new Thread(
+            () -> {
+              String name = "file";
+              long size = -1;
+              try (android.database.Cursor c =
+                  getContentResolver().query(uri, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                  int n = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                  int s = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                  if (n >= 0 && c.getString(n) != null) name = c.getString(n);
+                  if (s >= 0 && !c.isNull(s)) size = c.getLong(s);
+                }
+              } catch (RuntimeException ignored) {
+              }
+              name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+              if (size > MAX_FILE) {
+                ui.post(() -> toast("File is too large for the watch (50 MB max)"));
+                return;
+              }
+              java.io.File dir = new java.io.File(getCacheDir(), "attach");
+              java.io.File[] old = dir.listFiles();
+              if (old != null) for (java.io.File f : old) f.delete();
+              dir.mkdirs();
+              java.io.File out = new java.io.File(dir, name);
+              try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                  java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                if (in == null) throw new java.io.IOException("no stream");
+                byte[] buffer = new byte[16384];
+                long total = 0;
+                for (int n; (n = in.read(buffer)) > 0; ) {
+                  total += n;
+                  if (total > MAX_FILE) throw new java.io.IOException("too large");
+                  os.write(buffer, 0, n);
+                }
+              } catch (java.io.IOException | RuntimeException e) {
+                out.delete();
+                ui.post(() -> toast("Couldn't read that file"));
+                return;
+              }
+              ui.post(
+                  () -> {
+                    if (isDestroyed() || chat != target) return;
+                    send(reply, Requests.document(out.getAbsolutePath()));
+                  });
+            })
+        .start();
+  }
+
   private void attachments() {
     screen("Message", this::latest);
     primary("Stickers", () -> stickers(replyId));
-    button("Voice note", () -> voice(replyId));
+    button("File", this::pickFile);
   }
 
   /** Pinned messages drawn like the conversation; tapping one jumps to it in the history. */
