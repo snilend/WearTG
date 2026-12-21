@@ -54,19 +54,22 @@ final class ArcPanel extends View {
   }
 
   ArcPanel(Context c, boolean top, String label, boolean avatar) {
-    this(c, top, label, avatar, 96);
+    this(c, top, label, avatar, false);
   }
 
-  /** How far the band reaches either side of the top, round caps included, plus {@code units}. */
-  float besideDegrees(float units) {
-    return topHalf + deg(13 + units);
+  /**
+   * The chat header: the name in the middle of a band just long enough to hold a round item inside
+   * each end. {@link #avatarDegrees} is where the left one sits; the right one mirrors it.
+   */
+  static ArcPanel chat(Context c, String name) {
+    return new ArcPanel(c, true, name, false, true);
   }
 
-  private float titleRoom;
+  private final boolean ends;
 
-  ArcPanel(Context c, boolean top, String label, boolean avatar, float room) {
+  private ArcPanel(Context c, boolean top, String label, boolean avatar, boolean ends) {
     super(c);
-    titleRoom = room;
+    this.ends = ends;
     this.avatar = avatar;
     this.top = top;
     this.label = label;
@@ -89,12 +92,19 @@ final class ArcPanel extends View {
 
   /** Size the band to its content: avatar and name centred together as one group. */
   private void fitToTitle() {
-    float room = titleRoom * unit;
+    float room = (ends ? 62 : 96) * unit;
     CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
     float width = text.measureText(fit, 0, fit.length()) / unit;
     float base = orbit(getContext()) - text.getTextSize() * .36f;
     float textDeg = (float) Math.toDegrees(width * unit / base);
-    if (avatar) {
+    if (ends) {
+      // 11 units of item radius and 6 of air between it and the name.
+      topHalf = textDeg / 2 + deg(17);
+      topRight = topHalf;
+      textFrom = -textDeg / 2;
+      avatarAt = -topHalf;
+      groupEnd = textDeg / 2 + deg(2);
+    } else if (avatar) {
       // Symmetric band; the avatar sits at its left end and the name is centred in the free
       // space between the avatar's right edge and the band's right edge.
       float cap = deg(13);

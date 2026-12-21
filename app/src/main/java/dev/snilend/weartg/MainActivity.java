@@ -1774,6 +1774,13 @@ public final class MainActivity extends WatchActivity {
     ui.postDelayed(() -> row.setBackground(null), 1400);
   }
 
+  /** In a chat with a person the header has room for the first name only. */
+  private String shortName() {
+    if (chat <= 0 || chat == selfId) return title;
+    String first = title.trim().split("\\s+")[0];
+    return first.codePoints().anyMatch(Character::isLetterOrDigit) ? first : title;
+  }
+
   private boolean searching;
   private StatusDot statusDot;
   private long peer;
@@ -1867,11 +1874,13 @@ public final class MainActivity extends WatchActivity {
     liveThread = live;
     List<View> writeParts = new ArrayList<>();
     searching = !query.isEmpty();
-    ArcPanel header = new ArcPanel(this, true, title, false, 80);
+    String shortName = shortName();
+    ArcPanel header = ArcPanel.chat(this, shortName);
     header.click(this::options);
     header.setContentDescription("Chat profile");
     FrameLayout head = new FrameLayout(this);
-    head.addView(design.avatar(title, chat, null, 30), dp(30), dp(30));
+    head.setPadding(dp(4), dp(4), dp(4), dp(4));
+    head.addView(design.avatar(title, chat, null, 22), dp(22), dp(22));
     list.setPadding(dp(8), dp(44), dp(8), 0);
     scroll.setGentle(true);
     scroll.setCurve(.5f, .4f);
@@ -1882,9 +1891,9 @@ public final class MainActivity extends WatchActivity {
     root.addView(shade(true), new FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP));
     if (live) root.addView(shade(false), new FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM));
     root.addView(header, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-    // Avatar and search sit either side of the title, the same size and height.
-    float beside = header.besideDegrees(3 + 15);
-    PointF face = ArcPanel.at(this, true, -beside), lens = ArcPanel.at(this, true, beside);
+    // Avatar and search sit inside the two ends of the band; their touch area is a little larger.
+    PointF face = ArcPanel.at(this, true, header.avatarDegrees()),
+        lens = ArcPanel.at(this, true, -header.avatarDegrees());
     FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
     hp.leftMargin = Math.round(face.x - dp(15));
     hp.topMargin = Math.round(face.y - dp(15));
@@ -1892,12 +1901,16 @@ public final class MainActivity extends WatchActivity {
     root.addView(head, hp);
     statusDot = new StatusDot(this);
     FrameLayout.LayoutParams dot = new FrameLayout.LayoutParams(dp(24), dp(14), Gravity.TOP | Gravity.START);
-    dot.leftMargin = Math.round(face.x + dp(10) - dp(12));
-    dot.topMargin = Math.round(face.y + dp(11) - dp(7));
+    dot.leftMargin = Math.round(face.x + dp(8) - dp(12));
+    dot.topMargin = Math.round(face.y + dp(8) - dp(7));
     root.addView(statusDot, dot);
     peer = 0;
-    ImageButton find = design.icon(R.drawable.search, "Search in chat", 30, 0xff3a3a40, this::searchChat);
-    ringed(find);
+    ImageButton find = design.icon(R.drawable.search, "Search in chat", 30, 0x00000000, this::searchChat);
+    GradientDrawable disc = new GradientDrawable();
+    disc.setShape(GradientDrawable.OVAL);
+    disc.setColor(0xff3a3a42);
+    find.setBackground(new android.graphics.drawable.InsetDrawable(disc, dp(4)));
+    find.setPadding(dp(9), dp(9), dp(9), dp(9));
     FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
     fp.leftMargin = Math.round(lens.x - dp(15));
     fp.topMargin = Math.round(lens.y - dp(15));
@@ -1948,7 +1961,7 @@ public final class MainActivity extends WatchActivity {
         info -> {
           if (isDestroyed() || !ready || style != design) return;
           head.removeAllViews();
-          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 30), dp(30), dp(30));
+          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 22), dp(22), dp(22));
           watchPeer(info, target);
           checkWriteRights(info, target, style, writeParts);
           if (chat == target) readUpTo(info.optLong("last_read_outbox_message_id"));
@@ -2047,7 +2060,7 @@ public final class MainActivity extends WatchActivity {
   private final class HistoryLoader {
     final WatchScroll owner = scroll;
     final ArcPanel heading;
-    final String name = title;
+    final String name = shortName();
     final int firstRow;
     long cursor;
     boolean loading;
@@ -2062,7 +2075,7 @@ public final class MainActivity extends WatchActivity {
       if (loading || cursor == 0 || scroll != owner || isDestroyed() || !ready) return;
       loading = true;
       heading.click(MainActivity.this::options);
-      heading.setText("Loading…");
+      heading.setText("…");
       td.send(
           obj(
               "getChatHistory",
