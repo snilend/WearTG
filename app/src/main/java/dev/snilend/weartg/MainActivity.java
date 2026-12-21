@@ -313,7 +313,7 @@ public final class MainActivity extends WatchActivity {
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.TOP | Gravity.START);
       lp.leftMargin = Math.round(at.x - dp(side) / 2f);
       lp.topMargin = Math.round(at.y - dp(side) / 2f);
-      if (plain) mark.setRotation(title.avatarDegrees());
+      if (plain) mark.setRotation(title.avatarDegrees() * .45f);
       root.addView(mark, lp);
     }
     if (action != 0) {
@@ -698,8 +698,10 @@ public final class MainActivity extends WatchActivity {
           JSONObject m = child(event, "message");
           if (m.optLong("chat_id") != chat) return false;
           if (rows.containsKey(m.optLong("id"))) return true;
-          if (liveThread) appendRow(m);
-          else pendingRows.add(m);
+          if (liveThread) {
+            appendRow(m);
+            if (!m.optBoolean("is_outgoing")) markSeen(chat, new JSONArray().put(m.optLong("id")));
+          } else pendingRows.add(m);
           return true;
         }
       case "updateMessageSendSucceeded":
@@ -719,6 +721,23 @@ public final class MainActivity extends WatchActivity {
       default:
         return false;
     }
+  }
+
+  /** Tells Telegram these incoming messages were seen on the watch so they stop counting as unread. */
+  private void markSeen(long target, JSONArray ids) {
+    if (ids == null || ids.length() == 0) return;
+    td.send(
+        obj(
+            "viewMessages",
+            "chat_id",
+            target,
+            "message_ids",
+            ids,
+            "source",
+            obj("messageSourceChatHistory"),
+            "force_read",
+            true),
+        r -> {});
   }
 
   private void appendRow(JSONObject m) {
@@ -1127,7 +1146,6 @@ public final class MainActivity extends WatchActivity {
           folderId = ids.get(to);
           reload.run();
         };
-    scroll.onSwipe(step -> go.accept(step));
     LinearLayout bar = design.line(false);
     bar.setGravity(Gravity.CENTER);
     // The selected folder in the middle, a neighbour on each side (the archive has none before it).
@@ -1217,17 +1235,35 @@ public final class MainActivity extends WatchActivity {
     return items;
   }
 
+  /** Long press: a compact popup of reactions, three to a row. */
   private void react(JSONObject m) {
-    screen("Reactions", () -> actions(m));
+    popupStart();
     Map<String, JSONObject> items = reactions(m);
     for (String emoji : new String[] {"👍", "❤", "🔥", "😁", "👏", "😢"})
       items.putIfAbsent(emoji, new JSONObject());
+    LinearLayout row = null;
+    int n = 0;
     for (Map.Entry<String, JSONObject> entry : items.entrySet()) {
       String emoji = entry.getKey();
       boolean chosen = entry.getValue().optBoolean("is_chosen");
-      button(
-          (chosen ? "Remove " : "") + emoji,
-          () ->
+      if (n++ % 3 == 0) {
+        row = design.line(false);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.bottomMargin = dp(6);
+        list.addView(row, rp);
+      }
+      TextView chip = new TextView(this);
+      chip.setText(emoji);
+      Ui.size(chip, 24);
+      chip.setGravity(Gravity.CENTER);
+      GradientDrawable g = new GradientDrawable();
+      g.setShape(GradientDrawable.OVAL);
+      g.setColor(chosen ? 0xff189af7 : 0xff2c2c31);
+      chip.setBackground(g);
+      chip.setContentDescription((chosen ? "Remove " : "") + emoji);
+      chip.setOnClickListener(
+          v ->
               call(
                   obj(
                       chosen ? "removeMessageReaction" : "addMessageReaction",
@@ -1239,7 +1275,13 @@ public final class MainActivity extends WatchActivity {
                       obj("reactionTypeEmoji", "emoji", emoji),
                       "update_recent_reactions",
                       true),
-                  r -> latest()));
+                  r -> {
+                    dismissPopup();
+                    latest();
+                  }));
+      LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(46), dp(46));
+      cp.leftMargin = cp.rightMargin = dp(3);
+      row.addView(chip, cp);
     }
   }
 
@@ -1394,7 +1436,7 @@ public final class MainActivity extends WatchActivity {
     head.addView(design.avatar(title, chat, null, 24), dp(24), dp(24));
     list.setPadding(dp(8), dp(44), dp(8), 0);
     scroll.setGentle(true);
-    scroll.setCurve(.36f, .44f);
+    scroll.setCurve(.5f, .4f);
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
     FrameLayout root = new FrameLayout(this);
     holder.removeView(scroll);
@@ -1469,10 +1511,14 @@ public final class MainActivity extends WatchActivity {
           }
           if (count == 0) status.setText("No messages");
           else status.setVisibility(View.GONE);
+          JSONArray unseen = new JSONArray();
           for (int i = count - 1; i >= 0; i--) {
             JSONObject m = messages.optJSONObject(i);
             if (m != null && m.optLong("id") != before) add(messageRow(m));
+            if (live && m != null && !m.optBoolean("is_outgoing") && unseen.length() < 50)
+              unseen.put(m.optLong("id"));
           }
+          if (live) markSeen(chat, unseen);
           if (live) {
             LinearLayout composer = design.line(false);
             composer.setMinimumHeight(dp(replyId == 0 ? 58 : 96));
@@ -1674,8 +1720,6 @@ public final class MainActivity extends WatchActivity {
     screen("Message", this::latest);
     primary("Stickers", () -> stickers(replyId));
     button("Voice note", () -> voice(replyId));
-    button("Quick replies", this::quickReplies);
-    button("Chat options", this::options);
   }
 
   /** Pinned messages drawn like the conversation; tapping one jumps to it in the history. */
@@ -1864,9 +1908,10 @@ public final class MainActivity extends WatchActivity {
           else if (locationOf(content) != null) locationScreen(m);
           else actions(m);
         });
+    bubble.setOnClickListener(v -> actions(m));
     bubble.setOnLongClickListener(
         v -> {
-          actions(m);
+          react(m);
           return true;
         });
     int width = media != null && media.kind != MediaItem.Kind.AUDIO ? dp(out ? 164 : 156) : ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -1990,6 +2035,22 @@ public final class MainActivity extends WatchActivity {
                 ((TextView) ((LinearLayout) muteCell).getChildAt(1)).setText(isMuted[0] ? "Muted" : "Mute");
               };
           paint.run();
+          if (settings.optBoolean("use_default_mute_for") && !muted) {
+            // Follows the account default for this kind of chat, which may already be muted.
+            String scope =
+                type(kind).equals("chatTypePrivate") || type(kind).equals("chatTypeSecret")
+                    ? "notificationSettingsScopePrivateChats"
+                    : kind.optBoolean("is_channel")
+                        ? "notificationSettingsScopeChannelChats"
+                        : "notificationSettingsScopeGroupChats";
+            td.send(
+                obj("getScopeNotificationSettings", "scope", obj(scope)),
+                s -> {
+                  if (isDestroyed() || design != style || s.optInt("mute_for") <= 0) return;
+                  isMuted[0] = true;
+                  paint.run();
+                });
+          }
           muteButton.setOnClickListener(
               v -> {
                 muteChoice(settings, isMuted[0]);

@@ -208,10 +208,10 @@ final class WatchPlayer extends FrameLayout {
     band.bare();
     controls.addView(band, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP | Gravity.START));
     PointF backAt = ArcPanel.at(activity, true, band.avatarDegrees());
-    LayoutParams backSize = new LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
-    backSize.leftMargin = Math.round(backAt.x - dp(12));
-    backSize.topMargin = Math.round(backAt.y - dp(12));
-    back.setRotation(band.avatarDegrees());
+    LayoutParams backSize = new LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.START);
+    backSize.leftMargin = Math.round(backAt.x - dp(17));
+    backSize.topMargin = Math.round(backAt.y - dp(17));
+    back.setRotation(band.avatarDegrees() * .45f);
     controls.addView(back, backSize);
 
     transport = new LinearLayout(activity);
@@ -994,9 +994,10 @@ final class WatchPlayer extends FrameLayout {
       switch (icon) {
         case BACK:
           paint.setStyle(Paint.Style.STROKE);
-          path.moveTo(2, -6);
+          paint.setStrokeWidth(3f);
+          path.moveTo(4, -9);
           path.lineTo(-4, 0);
-          path.lineTo(2, 6);
+          path.lineTo(4, 9);
           canvas.drawPath(path, paint);
           break;
         case PLAY:

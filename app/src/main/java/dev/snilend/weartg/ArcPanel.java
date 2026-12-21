@@ -23,7 +23,7 @@ final class ArcPanel extends View {
 
   private final boolean top;
   private final boolean avatar;
-  private float topHalf = 20, avatarAt, textFrom, groupEnd;
+  private float topHalf = 20, topRight = 20, avatarAt, textFrom, groupEnd;
   private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
   private final Path arc = new Path(), centre = new Path(), outline = new Path();
@@ -81,11 +81,13 @@ final class ArcPanel extends View {
     float width = text.measureText(fit, 0, fit.length()) / unit;
     float base = orbit(getContext()) - text.getTextSize() * .36f;
     float textDeg = (float) Math.toDegrees(width * unit / base);
-    float group = ((avatar ? deg(24 + 5) : deg(6)) + textDeg) / 2;
-    topHalf = Math.max(10, group - deg(10));
-    avatarAt = -group + deg(12);
-    textFrom = -group + (avatar ? deg(29) : deg(3));
-    groupEnd = group + deg(4);
+    // The name is centred on the screen; the avatar sits just left of it.
+    float side = avatar ? deg(24 + 5) : 0;
+    topHalf = Math.max(10, textDeg / 2 + side + deg(2));
+    topRight = Math.max(10, textDeg / 2 + deg(8));
+    textFrom = -textDeg / 2;
+    avatarAt = textFrom - deg(15);
+    groupEnd = textDeg / 2 + deg(4);
   }
 
   /** Where the avatar's centre sits on the band, degrees from the top. */
@@ -135,7 +137,8 @@ final class ArcPanel extends View {
     float c = w * .5f, r = orbit(getContext());
     box.set(c - r, c - r, c + r, c + r);
     centre.reset();
-    centre.addArc(box, (top ? 270 : 90) - half(), 2 * half());
+    if (top) centre.addArc(box, 270 - topHalf, topHalf + topRight);
+    else centre.addArc(box, 90 - half(), 2 * half());
     outline.reset();
     band.getFillPath(centre, outline);
     clip.set(0, 0, w, h);
