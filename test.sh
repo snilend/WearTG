@@ -25,7 +25,7 @@ grep -q "dev.snilend.weartg.MainActivity" build/badging.txt
 for abi in x86 x86_64 armeabi-v7a arm64-v8a; do
     unzip -tq "$apk" "lib/$abi/libtdjsonjava.so"
 done
-test "$(grep -c '^uses-permission:' build/badging.txt)" = 12
+test "$(grep -c '^uses-permission:' build/badging.txt)" = 10
 ! grep -q 'android.permission.ACCESS_FINE_LOCATION' build/badging.txt
 grep -q 'android.permission.INTERNET' build/badging.txt
 grep -q 'android.permission.RECORD_AUDIO' build/badging.txt

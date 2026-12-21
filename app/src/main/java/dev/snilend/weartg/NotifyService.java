@@ -3,21 +3,26 @@ package dev.snilend.weartg;
 import static dev.snilend.weartg.Telegram.*;
 
 import android.app.*;
+import android.app.job.*;
 import android.content.*;
 import android.os.*;
-import java.util.*;
 import java.util.function.Consumer;
 import org.json.*;
 
 /**
- * Keeps TDLib connected so incoming messages can be shown as notifications with an inline reply.
- * There is no push service on a standalone watch, so this is opt-in and shown as an ongoing
- * notification.
+ * Looks for new incoming messages every few minutes and notifies about them without their text.
+ * Nothing stays running between checks: there is no ongoing notification and no chat monitoring.
  */
-public final class NotifyService extends Service {
-  static final String CHANNEL = "messages", QUIET = "listening", REPLY = "dev.snilend.weartg.REPLY",
-      READ = "dev.snilend.weartg.READ", DISMISS = "dev.snilend.weartg.DISMISS";
-  private static final int ONGOING = 4001;
+public final class NotifyService extends JobService {
+  static final String CHANNEL = "messages",
+      REPLY = "dev.snilend.weartg.REPLY",
+      READ = "dev.snilend.weartg.READ";
+  private static final int JOB = 5001;
+  private static final long INTERVAL = 5 * 60_000L;
+  private static final int CHATS = 40;
+
+  private final Handler ui = new Handler(Looper.getMainLooper());
+  private boolean stopped;
 
   static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("notify", MODE_PRIVATE);
@@ -28,268 +33,222 @@ public final class NotifyService extends Service {
   }
 
   static void set(Context c, boolean on) {
-    prefs(c).edit().putBoolean("on", on).apply();
+    // Only what arrives from now on is announced, not the unread backlog.
+    prefs(c).edit().clear().putBoolean("on", on).putLong("since", System.currentTimeMillis() / 1000).apply();
     sync(c);
   }
 
   static void sync(Context c) {
-    Intent i = new Intent(c, NotifyService.class);
-    try {
-      if (enabled(c)) c.startForegroundService(i);
-      else c.stopService(i);
-    } catch (RuntimeException ignored) {
-      /* Background start can be refused; the next app launch retries. */
-    }
+    JobScheduler jobs = c.getSystemService(JobScheduler.class);
+    if (!enabled(c)) jobs.cancel(JOB);
+    else if (jobs.getPendingJob(JOB) == null) schedule(c);
   }
 
-  private static final class Item {
-    long id, message, sender;
-    long date;
-    String text;
-  }
-
-  private static final class Group {
-    final long chat;
-    final List<Item> items = new ArrayList<>();
-    String title;
-    boolean direct = true;
-
-    Group(long chat) {
-      this.chat = chat;
-    }
-  }
-
-  private final Map<Integer, Group> groups = new HashMap<>();
-  private final Map<Long, String> names = new HashMap<>();
-  private final Handler ui = new Handler(Looper.getMainLooper());
-  private Telegram td;
-  private final Consumer<JSONObject> observer = this::event;
-
-  @Override
-  public IBinder onBind(Intent intent) {
-    return null;
+  private static void schedule(Context c) {
+    c.getSystemService(JobScheduler.class)
+        .schedule(
+            new JobInfo.Builder(JOB, new ComponentName(c, NotifyService.class))
+                .setPersisted(true)
+                .setMinimumLatency(INTERVAL)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .build());
   }
 
   @Override
-  public void onCreate() {
-    super.onCreate();
-    NotificationManager nm = getSystemService(NotificationManager.class);
-    nm.createNotificationChannel(
-        new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH));
-    nm.createNotificationChannel(
-        new NotificationChannel(QUIET, "Background connection", NotificationManager.IMPORTANCE_MIN));
-    Notification ongoing =
-        new Notification.Builder(this, QUIET)
-            .setSmallIcon(R.drawable.watch)
-            .setContentTitle("WearTG")
-            .setContentText("Listening for messages")
-            .setOngoing(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    new Intent(this, MainActivity.class),
-                    PendingIntent.FLAG_IMMUTABLE))
-            .build();
-    if (Build.VERSION.SDK_INT >= 34)
-      startForeground(ONGOING, ongoing, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
-    else startForeground(ONGOING, ongoing);
+  public boolean onStartJob(JobParameters params) {
+    stopped = false;
+    whenReady(
+        this,
+        45_000,
+        td -> {
+          if (td == null || stopped) done(params);
+          else check(this, td, () -> done(params));
+        });
+    return true;
+  }
+
+  @Override
+  public boolean onStopJob(JobParameters params) {
+    stopped = true;
+    ui.removeCallbacksAndMessages(null);
+    return true;
+  }
+
+  private void done(JobParameters params) {
+    if (stopped) return;
+    stopped = true;
+    jobFinished(params, false);
+    if (enabled(this)) schedule(this);
+  }
+
+  /**
+   * Hands over TDLib once it is signed in and has caught up with the server, unlocking it first in a
+   * freshly started process; null when that does not happen in time.
+   */
+  static void whenReady(Context context, long timeout, Consumer<Telegram> result) {
+    Context app = context.getApplicationContext();
+    Telegram td;
     try {
       td = Telegram.instance();
-      td.observer = observer;
-      if (td.auth != null) initialize();
     } catch (LinkageError e) {
-      stopSelf();
-    }
-  }
-
-  @Override
-  public int onStartCommand(Intent intent, int flags, int startId) {
-    return START_STICKY;
-  }
-
-  @Override
-  public void onDestroy() {
-    if (td != null && td.observer == observer) td.observer = null;
-    ui.removeCallbacksAndMessages(null);
-    super.onDestroy();
-  }
-
-  /** After a process restart nobody else has unlocked TDLib yet. */
-  private void initialize() {
-    if (td == null || td.auth == null) return;
-    if (!type(td.auth).equals("authorizationStateWaitTdlibParameters")) return;
-    try {
-      JSONObject c = new Vault(this).read();
-      if (c != null) td.initialize(this, c);
-    } catch (Exception e) {
-      ui.postDelayed(this::initialize, 5 * 60_000L);
-    }
-  }
-
-  private void event(JSONObject e) {
-    String kind = type(e);
-    if (kind.equals("updateAuthorizationState")) {
-      initialize();
+      result.accept(null);
       return;
     }
-    if (!kind.equals("updateNotificationGroup")) return;
-    String groupType = type(child(e, "type"));
-    if (!groupType.matches("notificationGroupType(Messages|Mentions|SecretChat)")) return;
-    int gid = e.optInt("notification_group_id");
-    NotificationManager nm = getSystemService(NotificationManager.class);
-    Group g = groups.get(gid);
-    if (g == null) groups.put(gid, g = new Group(e.optLong("chat_id")));
-    JSONArray gone = e.optJSONArray("removed_notification_ids");
-    for (int i = 0; gone != null && i < gone.length(); i++) {
-      long id = gone.optLong(i);
-      g.items.removeIf(n -> n.id == id);
-    }
-    JSONArray added = e.optJSONArray("added_notifications");
-    for (int i = 0; added != null && i < added.length(); i++) {
-      JSONObject n = added.optJSONObject(i);
-      JSONObject body = child(child(n, "type"), "message");
-      if (n == null || body.length() == 0 || body.optBoolean("is_outgoing")) continue;
-      Item item = new Item();
-      item.id = n.optLong("id");
-      item.date = body.optLong("date");
-      item.message = body.optLong("id");
-      item.sender = child(body, "sender_id").optLong("user_id");
-      item.text = summary(child(body, "content"));
-      g.items.add(item);
-    }
-    if (e.optInt("total_count") == 0 || g.items.isEmpty()) {
-      nm.cancel(gid);
-      groups.remove(gid);
-      return;
-    }
-    if (Updates.visible || added == null || added.length() == 0) return;
-    Group group = g;
-    resolve(
-        group,
-        () -> {
-          if (groups.get(gid) == group) post(gid, group);
-        });
-  }
-
-  static String summary(JSONObject c) {
-    switch (type(c)) {
-      case "messageText":
-        return child(c, "text").optString("text");
-      case "messagePhoto":
-        return "📷 Photo";
-      case "messageVideo":
-        return "🎬 Video";
-      case "messageVideoNote":
-        return "⭕ Video message";
-      case "messageVoiceNote":
-        return "🎤 Voice message";
-      case "messageAudio":
-        return "🎵 Audio";
-      case "messageAnimation":
-        return "GIF";
-      case "messageSticker":
-        return child(c, "sticker").optString("emoji") + " Sticker";
-      case "messageLocation":
-        return "📍 Location";
-      case "messageVenue":
-        return "📍 " + child(c, "venue").optString("title");
-      case "messageDocument":
-        return "📎 " + child(c, "document").optString("file_name");
-      case "messagePoll":
-        return "📊 " + child(child(c, "poll"), "question").optString("text");
-      default:
-        return "New message";
-    }
-  }
-
-  /** Fetches the chat title and any unknown sender names before posting. */
-  private void resolve(Group g, Runnable done) {
-    td.send(
-        obj("getChat", "chat_id", g.chat),
-        chat -> {
-          g.title = chat.optString("title", "Telegram");
-          String kind = type(child(chat, "type"));
-          g.direct = kind.equals("chatTypePrivate") || kind.equals("chatTypeSecret");
-          Set<Long> missing = new HashSet<>();
-          if (!g.direct) for (Item i : g.items) if (i.sender != 0 && !names.containsKey(i.sender)) missing.add(i.sender);
-          if (missing.isEmpty()) {
-            done.run();
+    Handler main = new Handler(Looper.getMainLooper());
+    long deadline = SystemClock.elapsedRealtime() + timeout;
+    new Runnable() {
+      @Override
+      public void run() {
+        String auth = td.auth == null ? "" : type(td.auth);
+        if (auth.equals("authorizationStateReady") && td.connected) {
+          result.accept(td);
+          return;
+        }
+        if (auth.equals("authorizationStateWaitTdlibParameters")) {
+          try {
+            JSONObject c = new Vault(app).read();
+            if (c != null) td.initialize(app, c);
+          } catch (Exception locked) {
+            result.accept(null);
             return;
           }
-          int[] left = {missing.size()};
-          for (long uid : missing)
+        }
+        boolean signedOut =
+            auth.startsWith("authorizationStateWait")
+                && !auth.equals("authorizationStateWaitTdlibParameters");
+        if (signedOut || SystemClock.elapsedRealtime() > deadline) result.accept(null);
+        else main.postDelayed(this, 500);
+      }
+    }.run();
+  }
+
+  /** One pass over the most recent chats. */
+  static void check(Context context, Telegram td, Runnable done) {
+    // Loads nothing new once the list is complete; the error it returns then is expected.
+    td.send(
+        obj("loadChats", "chat_list", obj("chatListMain"), "limit", CHATS),
+        loaded ->
             td.send(
-                obj("getUser", "user_id", uid),
-                u -> {
-                  String n = u.optString("first_name");
-                  names.put(uid, n.isEmpty() ? "Someone" : n);
-                  if (--left[0] == 0) done.run();
-                });
+                obj("getChats", "chat_list", obj("chatListMain"), "limit", CHATS),
+                chats -> {
+                  JSONArray ids = chats.optJSONArray("chat_ids");
+                  if (ids == null || ids.length() == 0) {
+                    done.run();
+                    return;
+                  }
+                  int[] left = {ids.length()};
+                  Runnable one =
+                      () -> {
+                        if (--left[0] == 0) done.run();
+                      };
+                  for (int i = 0; i < ids.length(); i++)
+                    td.send(
+                        obj("getChat", "chat_id", ids.optLong(i)),
+                        chat -> look(context, td, chat, one));
+                }));
+  }
+
+  private static void look(Context context, Telegram td, JSONObject chat, Runnable done) {
+    if (!type(chat).equals("chat")) {
+      done.run();
+      return;
+    }
+    long id = chat.optLong("id");
+    NotificationManager nm = context.getSystemService(NotificationManager.class);
+    if (chat.optInt("unread_count") == 0) {
+      nm.cancel(Long.hashCode(id)); // read elsewhere
+      done.run();
+      return;
+    }
+    JSONObject settings = child(chat, "notification_settings");
+    if (!settings.optBoolean("use_default_mute_for", true)) {
+      if (settings.optInt("mute_for") == 0) announce(context, chat);
+      done.run();
+      return;
+    }
+    td.send(
+        obj("getScopeNotificationSettings", "scope", obj(scope(chat))),
+        defaults -> {
+          if (!type(defaults).equals("error") && defaults.optInt("mute_for") == 0)
+            announce(context, chat);
+          done.run();
         });
   }
 
-  private void post(int gid, Group g) {
-    NotificationManager nm = getSystemService(NotificationManager.class);
-    if (!nm.areNotificationsEnabled()) return;
-    Notification.MessagingStyle style =
-        new Notification.MessagingStyle(new Person.Builder().setName("You").build());
-    if (!g.direct) style.setConversationTitle(g.title).setGroupConversation(true);
-    Item last = g.items.get(g.items.size() - 1);
-    int from = Math.max(0, g.items.size() - 6);
-    for (Item i : g.items.subList(from, g.items.size())) {
-      String who = g.direct ? g.title : names.getOrDefault(i.sender, g.title);
-      style.addMessage(i.text, i.date * 1000, new Person.Builder().setName(who).build());
-    }
-    Intent reply = action(REPLY, g, gid, last);
+  static String scope(JSONObject chat) {
+    JSONObject kind = child(chat, "type");
+    if (type(kind).matches("chatType(Private|Secret)")) return "notificationSettingsScopePrivateChats";
+    return kind.optBoolean("is_channel")
+        ? "notificationSettingsScopeChannelChats"
+        : "notificationSettingsScopeGroupChats";
+  }
+
+  /** Whether the chat's last message is one the user has not been told about yet. */
+  static boolean fresh(JSONObject chat, long since, long announced) {
+    JSONObject last = child(chat, "last_message");
+    return chat.optInt("unread_count") > 0
+        && !last.optBoolean("is_outgoing")
+        && last.optLong("date") >= since
+        && last.optLong("id") > announced;
+  }
+
+  /** The notification's only text: how many messages, never what they say. */
+  static String hidden(int unread) {
+    return unread > 1 ? "New messages: " + unread : "New message";
+  }
+
+  private static void announce(Context context, JSONObject chat) {
+    long id = chat.optLong("id");
+    SharedPreferences p = prefs(context);
+    if (!fresh(chat, p.getLong("since", 0), p.getLong("chat" + id, 0))) return;
+    long message = child(chat, "last_message").optLong("id");
+    p.edit().putLong("chat" + id, message).apply();
+    NotificationManager nm = context.getSystemService(NotificationManager.class);
+    if (Updates.visible || !nm.areNotificationsEnabled()) return;
+    nm.createNotificationChannel(
+        new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH));
+    int key = Long.hashCode(id);
     Notification.Action answer =
         new Notification.Action.Builder(
-                android.graphics.drawable.Icon.createWithResource(this, R.drawable.write),
+                android.graphics.drawable.Icon.createWithResource(context, R.drawable.write),
                 "Reply",
                 PendingIntent.getBroadcast(
-                    this, gid, reply, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                    context,
+                    key,
+                    action(context, REPLY, id, message),
+                    PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .addRemoteInput(new RemoteInput.Builder("reply").setLabel("Reply").build())
-            .setAllowGeneratedReplies(true)
             .build();
     Notification.Action read =
         new Notification.Action.Builder(
-                android.graphics.drawable.Icon.createWithResource(this, R.drawable.saved),
+                android.graphics.drawable.Icon.createWithResource(context, R.drawable.saved),
                 "Mark as read",
                 PendingIntent.getBroadcast(
-                    this,
-                    gid + 100000,
-                    action(READ, g, gid, last),
+                    context,
+                    key,
+                    action(context, READ, id, message),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .build();
     nm.notify(
-        gid,
-        new Notification.Builder(this, CHANNEL)
+        key,
+        new Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.watch)
-            .setContentTitle(g.title)
-            .setContentText(last.text)
-            .setStyle(style)
+            .setContentTitle(chat.optString("title", "Telegram"))
+            .setContentText(hidden(chat.optInt("unread_count")))
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(
                 PendingIntent.getActivity(
-                    this, gid, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
-            .setDeleteIntent(
-                PendingIntent.getBroadcast(
-                    this,
-                    gid + 200000,
-                    action(DISMISS, g, gid, last),
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                    context, 0, new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
             .addAction(answer)
             .addAction(read)
             .build());
   }
 
-  private Intent action(String name, Group g, int gid, Item last) {
-    return new Intent(this, NotifyReceiver.class)
+  private static Intent action(Context c, String name, long chat, long message) {
+    return new Intent(c, NotifyReceiver.class)
         .setAction(name)
-        .putExtra("chat", g.chat)
-        .putExtra("group", gid)
-        .putExtra("message", last.message)
-        .putExtra("notification", last.id);
+        .putExtra("chat", chat)
+        .putExtra("message", message);
   }
 }

@@ -1451,7 +1451,7 @@ public final class MainActivity extends WatchActivity {
                 "Sign out",
                 () -> call(obj("logOut"), r -> {}),
                 this::menu));
-    menuNote = note("Notifications keep WearTG running in the background and use more battery.");
+    menuNote = note("New messages are checked about every 5 minutes. Their text is hidden.");
     menuNote.setVisibility(on ? View.VISIBLE : View.GONE);
     note("Unofficial Telegram client");
   }

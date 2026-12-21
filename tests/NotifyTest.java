@@ -4,11 +4,18 @@ import org.json.JSONObject;
 
 public final class NotifyTest {
   public static void main(String[] args) throws Exception {
-    assert NotifyService.summary(new JSONObject("{\"@type\":\"messageText\",\"text\":{\"text\":\"hi\"}}")).equals("hi");
-    assert NotifyService.summary(new JSONObject("{\"@type\":\"messageVoiceNote\"}")).contains("Voice");
-    assert NotifyService.summary(new JSONObject("{\"@type\":\"messageLocation\"}")).contains("Location");
-    assert NotifyService.summary(new JSONObject("{\"@type\":\"messageVenue\",\"venue\":{\"title\":\"Cafe\"}}")).endsWith("Cafe");
-    assert NotifyService.summary(new JSONObject("{\"@type\":\"somethingNew\"}")).equals("New message");
+    JSONObject chat =
+        new JSONObject(
+            "{\"unread_count\":2,\"type\":{\"@type\":\"chatTypeSupergroup\",\"is_channel\":true},"
+                + "\"last_message\":{\"id\":50,\"date\":1000,\"content\":{\"text\":\"secret\"}}}");
+    assert NotifyService.fresh(chat, 900, 0);
+    assert !NotifyService.fresh(chat, 1100, 0) : "backlog from before enabling";
+    assert !NotifyService.fresh(chat, 900, 50) : "already announced";
+    chat.getJSONObject("last_message").put("is_outgoing", true);
+    assert !NotifyService.fresh(chat, 900, 0) : "own message";
+    assert NotifyService.scope(chat).endsWith("ChannelChats");
+    assert NotifyService.hidden(1).equals("New message");
+    assert !NotifyService.hidden(2).contains("secret");
     System.out.println("NotifyTest passed");
   }
 }

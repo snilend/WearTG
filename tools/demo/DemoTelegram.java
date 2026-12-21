@@ -45,7 +45,8 @@ final class Telegram {
       new JSONArray()
           .put(obj("chatFolderInfo", "id", 5, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Work"))))
           .put(obj("chatFolderInfo", "id", 6, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Family"))));
-  Consumer<JSONObject> listener, observer;
+  Consumer<JSONObject> listener;
+  boolean connected = true;
   /** The account's quick reaction, as last reported by the server. */
   JSONObject defaultReaction;
   private Context ctx;
