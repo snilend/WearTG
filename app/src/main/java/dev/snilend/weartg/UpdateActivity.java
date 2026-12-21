@@ -21,7 +21,6 @@ public final class UpdateActivity extends WatchActivity
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
     p = Updates.prefs(this);
     scroll = new WatchScroll(this);

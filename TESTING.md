@@ -2,7 +2,7 @@
 
 Run on a disposable emulator or a development watch with an existing test account. Avoid personal chats. Use a second consenting test account for two-user checks.
 
-1. With no device lock, verify setup is blocked. Enable a PIN, unlock, reopen and check setup. Check that screenshots conceal the app.
+1. With no device lock, verify setup is blocked. Enable a PIN, unlock, reopen and check setup.
 2. Confirm invalid API IDs and malformed hashes stay local. Save valid credentials, force-stop and relaunch. Check that credentials are not requested a second time. Check Android logs for accidental disclosure without uploading logs.
 3. Test QR renewal, phone login, wrong codes, two-step login, network loss and reconnection. Verify the watch session from the phone.
 4. In Saved Messages send text, a reply, a recent sticker, a favorite and an installed-pack sticker. Verify each on the phone. Check that each tap sends exactly one sticker, that switching tabs while a pack loads never shows another tab's stickers, and that Enter on a soft and a hardware keyboard sends text and never inserts a newline.

@@ -47,7 +47,6 @@ public final class MainActivity extends WatchActivity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
     vault = new Vault(this);
     Updates.schedule(this, false);
@@ -443,7 +442,6 @@ public final class MainActivity extends WatchActivity {
     card.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
     android.view.Window w = d.getWindow();
-    w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     d.setContentView(card, new ViewGroup.LayoutParams(-1, -1));
     w.setLayout(-1, -1);
     d.setOnDismissListener(this::leavePopup);
