@@ -56,6 +56,10 @@ final class WatchImages {
           return bitmap.getAllocationByteCount();
         }
       };
+  private static final int ATTEMPTS = 4;
+  /** Failed downloads by key: how many times, and when the next try is allowed. */
+  private final Map<String, Integer> failures = new HashMap<>();
+  private final Map<String, Long> retryAt = new HashMap<>();
   private final Rect visible = new Rect();
   private final Runnable scan = this::loadVisible;
   private boolean scanScheduled;
@@ -85,7 +89,15 @@ final class WatchImages {
   void load(ImageView target, JSONObject file, int pixelSize) {
     if (file == null || (file.optInt("id") == 0 && completedPath(file).isEmpty())) return;
     if (!previews.containsKey(target)) target.addOnAttachStateChangeListener(attachListener);
-    previews.put(target, new Preview(file, Math.max(1, Math.min(256, pixelSize))));
+    Preview wanted = new Preview(file, Math.max(1, Math.min(256, pixelSize)));
+    Bitmap ready = cache.get(wanted.key);
+    if (ready != null) {
+      // Already decoded: show it now, so a rebuilt row never flashes its initials.
+      previews.remove(target);
+      target.setImageBitmap(ready);
+      return;
+    }
+    previews.put(target, wanted);
     if (target.isAttachedToWindow()) observe(target);
     scheduleScan();
   }
@@ -102,6 +114,8 @@ final class WatchImages {
     observers.clear();
     for (Download download : active.values()) download.stop();
     active.clear();
+    failures.clear();
+    retryAt.clear();
     cache.evictAll();
   }
 
@@ -130,7 +144,9 @@ final class WatchImages {
       Bitmap bitmap = cache.get(preview.key);
       if (bitmap != null) {
         show(view, bitmap);
-      } else if (active.size() < 3 && !active.containsKey(preview.key)) {
+      } else if (active.size() < 3
+          && !active.containsKey(preview.key)
+          && SystemClock.elapsedRealtime() >= retryAt.getOrDefault(preview.key, 0L)) {
         start(preview);
       }
     }
@@ -149,7 +165,7 @@ final class WatchImages {
             td,
             preview.file,
             4,
-            25000,
+            60000,
             path -> {
               if (path == null) {
                 finish(preview.key, ticket, null);
@@ -158,13 +174,30 @@ final class WatchImages {
               decode(path, preview.size, bitmap -> finish(preview.key, ticket, bitmap));
             });
     active.put(preview.key, download);
-    download.start(true);
+    // After a failure ask TDLib again: the file it called complete may be gone.
+    download.start(!failures.containsKey(preview.key));
   }
 
   private void finish(String key, int ticket, Bitmap bitmap) {
     if (ticket != generation) return;
     active.remove(key);
-    if (bitmap != null) cache.put(key, bitmap);
+    if (bitmap != null) {
+      cache.put(key, bitmap);
+      failures.remove(key);
+      retryAt.remove(key);
+    } else {
+      // A slow or dropped connection is normal on a watch: keep the picture wanted and retry.
+      int failed = failures.merge(key, 1, Integer::sum);
+      if (failed < ATTEMPTS) {
+        long wait = 3000L * failed;
+        retryAt.put(key, SystemClock.elapsedRealtime() + wait);
+        MAIN.postDelayed(this::scheduleScan, wait + 50);
+        scheduleScan();
+        return;
+      }
+      failures.remove(key);
+      retryAt.remove(key);
+    }
     for (ImageView view : new ArrayList<>(previews.keySet())) {
       Preview preview = previews.get(view);
       if (preview != null && preview.key.equals(key)) show(view, bitmap);
