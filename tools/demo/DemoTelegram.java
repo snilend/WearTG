@@ -52,6 +52,28 @@ final class Telegram {
   private Context ctx;
   private int sequence = 100;
   private final List<JSONObject> outgoing = new ArrayList<>();
+  /** Reactions the demo account has left, by message. */
+  private final Map<Long, Set<String>> mine = new HashMap<>();
+
+  private JSONObject react(JSONObject m) {
+    Set<String> set = mine.get(m.optLong("id"));
+    boolean others = m.optLong("id") == 59;
+    JSONArray list = new JSONArray();
+    if (others) {
+      boolean own = set != null && set.contains("👍");
+      list.put(obj("messageReaction", "type", obj("reactionTypeEmoji", "emoji", "👍"), "total_count", own ? 4 : 3, "is_chosen", own));
+    }
+    if (set != null)
+      for (String e : set)
+        if (!others || !e.equals("👍"))
+          list.put(obj("messageReaction", "type", obj("reactionTypeEmoji", "emoji", e), "total_count", 1, "is_chosen", true));
+    try {
+      m.put("interaction_info", obj("messageInteractionInfo", "reactions", obj("messageReactions", "reactions", list)));
+    } catch (Exception e) {
+    }
+    return m;
+  }
+
   /** Counts of requests, so a demo run can show how chatty a screen is. */
   final Map<String, Integer> calls = new TreeMap<>();
 
@@ -112,7 +134,7 @@ final class Telegram {
     }
     asc.addAll(outgoing);
     JSONArray newestFirst = new JSONArray();
-    for (int i = asc.size() - 1; i >= 0; i--) newestFirst.put(asc.get(i));
+    for (int i = asc.size() - 1; i >= 0; i--) newestFirst.put(react(asc.get(i)));
     return newestFirst;
   }
 
@@ -164,7 +186,7 @@ final class Telegram {
         r = obj("userFullInfo", "bio", obj("formattedText", "text", "Hiking, photos, coffee"));
         break;
       case "getMe":
-        r = obj("user", "id", 99, "first_name", "Demo");
+        r = obj("user", "id", 99, "first_name", "Demo", "is_premium", true);
         break;
       case "createPrivateChat":
         r = obj("chat", "id", q.optLong("user_id"));
@@ -177,6 +199,17 @@ final class Telegram {
         for (String e : new String[] {"👍", "❤", "🔥", "🎉", "🤔", "😁", "😢"})
           top.put(obj("availableReaction", "type", obj("reactionTypeEmoji", "emoji", e), "needs_premium", false));
         r = obj("availableReactions", "top_reactions", top);
+        break;
+      case "getMessage":
+        JSONArray every = history(chat);
+        for (int k = 0; k < every.length(); k++)
+          if (every.optJSONObject(k).optLong("id") == q.optLong("message_id")) r = every.optJSONObject(k);
+        break;
+      case "addMessageReaction":
+        mine.computeIfAbsent(q.optLong("message_id"), x -> new LinkedHashSet<>()).add(child(q, "reaction_type").optString("emoji"));
+        break;
+      case "removeMessageReaction":
+        mine.computeIfAbsent(q.optLong("message_id"), x -> new LinkedHashSet<>()).remove(child(q, "reaction_type").optString("emoji"));
         break;
       case "getMessageProperties":
         r = obj("messageProperties", "can_be_replied", true, "can_be_deleted_only_for_self", true, "can_be_forwarded", true, "can_be_edited", false);

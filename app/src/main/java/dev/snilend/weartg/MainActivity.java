@@ -36,6 +36,10 @@ public final class MainActivity extends WatchActivity {
   private long chat;
   private String title;
   private long selfId;
+  private boolean premium;
+  private static final int DOUBLE_TAP = 280;
+  private Runnable pendingTap;
+  private long pendingTapId;
   private boolean ready, foreground;
   private MediaPlayer player;
   private final Handler ui = new Handler(Looper.getMainLooper());
@@ -694,6 +698,11 @@ public final class MainActivity extends WatchActivity {
       }
     }
     if (kind.equals("updateMessageSendFailed")) toast("Message failed to send");
+    if (kind.equals("updateMessageInteractionInfo")) {
+      if (event.optLong("chat_id") == chat && rows.containsKey(event.optLong("message_id")))
+        refreshRow(chat, event.optLong("message_id"), null);
+      return;
+    }
     if (chat != 0 && applyInPlace(kind, event)) return;
     // An open conversation is updated in place; rebuilding it on read/last-message updates made the
     // whole screen flash right after opening a chat (which itself triggers those updates).
@@ -975,9 +984,11 @@ public final class MainActivity extends WatchActivity {
         ready = true;
         td.send(obj("getMe"), me -> {
           selfId = me.optLong("id");
+          premium = me.optBoolean("is_premium");
           if (design != null) design.selfId = selfId;
         });
         NotifyService.sync(this);
+        tidyStorage();
         home();
         return;
       case "authorizationStateClosed":
@@ -1011,6 +1022,7 @@ public final class MainActivity extends WatchActivity {
   private final Map<Long, JSONObject> users = new HashMap<>();
   /** Rows of the live conversation by message id, for in-place updates without a rebuild. */
   private final Map<Long, View> rows = new HashMap<>();
+  private final Map<Long, JSONObject> rowMessages = new HashMap<>();
   private final List<JSONObject> pendingRows = new ArrayList<>();
   private LinearLayout composerView;
   private long replyId;
@@ -1316,28 +1328,18 @@ public final class MainActivity extends WatchActivity {
       for (int i = 0; items != null && i < items.length(); i++) {
         JSONObject item = items.optJSONObject(i);
         String emoji = child(item, "type").optString("emoji");
-        if (!emoji.isEmpty() && !item.optBoolean("needs_premium") && !offered.contains(emoji))
-          offered.add(emoji);
+        if (!emoji.isEmpty()
+            && (premium || !item.optBoolean("needs_premium"))
+            && !offered.contains(emoji)) offered.add(emoji);
       }
     }
-    boolean failed = type(available).equals("error");
-    if (failed) Collections.addAll(offered, "👍", "❤", "🔥", "😁", "👏", "😢");
+    if (type(available).equals("error")) Collections.addAll(offered, COMMON_REACTIONS);
     for (String emoji : mineNow.keySet()) if (!offered.contains(emoji)) offered.add(emoji);
     if (offered.isEmpty()) {
       note("Reactions are off here");
       return;
     }
-    JSONObject preferred = td.defaultReaction;
-    String quick = preferred == null ? "" : preferred.optString("emoji");
-    if (!offered.contains(quick)) quick = offered.get(0);
-    offered.remove(quick);
-    TextView first = reactionChip(m, quick, mineNow, 34);
-    GradientDrawable ring = (GradientDrawable) first.getBackground();
-    ring.setStroke(dp(2), 0xff87d8ff);
-    LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(dp(62), dp(62));
-    fp.gravity = Gravity.CENTER_HORIZONTAL;
-    fp.bottomMargin = dp(8);
-    list.addView(first, fp);
+    Map<String, TextView> chips = new LinkedHashMap<>();
     LinearLayout row = null;
     for (int n = 0; n < offered.size() && n < 24; n++) {
       if (n % 3 == 0) {
@@ -1347,48 +1349,210 @@ public final class MainActivity extends WatchActivity {
         rp.bottomMargin = dp(6);
         list.addView(row, rp);
       }
+      String emoji = offered.get(n);
+      TextView chip = new TextView(this);
+      chip.setText(emoji);
+      Ui.size(chip, 24);
+      chip.setGravity(Gravity.CENTER);
+      JSONObject known = mineNow.get(emoji);
+      outline(chip, emoji, known != null && known.optBoolean("is_chosen"));
+      chips.put(emoji, chip);
+      long id = m.optLong("id");
+      chip.setOnClickListener(
+          v -> {
+            boolean add = !chip.isSelected();
+            v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+            // Premium accounts may leave several, so their sheet stays open to pick more.
+            if (premium) outline(chip, emoji, add);
+            else dismissPopup();
+            setReaction(
+                id,
+                emoji,
+                add,
+                updated -> {
+                  Map<String, JSONObject> now = reactions(updated);
+                  chips.forEach(
+                      (e, c) ->
+                          outline(c, e, now.containsKey(e) && now.get(e).optBoolean("is_chosen")));
+                });
+          });
       LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(46), dp(46));
       cp.leftMargin = cp.rightMargin = dp(3);
-      row.addView(reactionChip(m, offered.get(n), mineNow, 24), cp);
+      row.addView(chip, cp);
     }
   }
 
-  private TextView reactionChip(
-      JSONObject m, String emoji, Map<String, JSONObject> mineNow, int size) {
-    boolean chosen = mineNow.containsKey(emoji) && mineNow.get(emoji).optBoolean("is_chosen");
-    TextView chip = new TextView(this);
-    chip.setText(emoji);
-    Ui.size(chip, size);
-    chip.setGravity(Gravity.CENTER);
+  private static final String[] COMMON_REACTIONS = {
+    "👍", "❤", "🔥", "😁", "👏", "😢", "🎉", "🤔", "👎", "🥰", "😱", "🤯", "🙏", "👌", "🤣", "💯",
+    "🤝", "😍"
+  };
+
+  /** A reaction the account has left is ringed. */
+  private void outline(TextView chip, String emoji, boolean chosen) {
     GradientDrawable g = new GradientDrawable();
     g.setShape(GradientDrawable.OVAL);
-    g.setColor(chosen ? 0xff189af7 : 0xff2c2c31);
+    g.setColor(chosen ? 0xff123a5e : 0xff2c2c31);
+    if (chosen) g.setStroke(dp(2), 0xff87d8ff);
     chip.setBackground(g);
+    chip.setSelected(chosen);
     chip.setContentDescription((chosen ? "Remove " : "") + emoji);
-    chip.setOnClickListener(
-        v -> {
-          JSONObject request =
-              obj(
-                  chosen ? "removeMessageReaction" : "addMessageReaction",
-                  "chat_id",
-                  chat,
-                  "message_id",
-                  m.optLong("id"),
-                  "reaction_type",
-                  obj("reactionTypeEmoji", "emoji", emoji));
-          if (!chosen)
-            try {
-              request.put("update_recent_reactions", true);
-            } catch (JSONException impossible) {
-            }
-          call(
-              request,
-              r -> {
-                dismissPopup();
-                latest();
-              });
+  }
+
+  /** Adds or removes a reaction and repaints that one message, leaving the scroll where it is. */
+  private void setReaction(long message, String emoji, boolean add, Consumer<JSONObject> then) {
+    long target = chat;
+    JSONObject request =
+        obj(
+            add ? "addMessageReaction" : "removeMessageReaction",
+            "chat_id",
+            target,
+            "message_id",
+            message,
+            "reaction_type",
+            obj("reactionTypeEmoji", "emoji", emoji));
+    if (add)
+      try {
+        request.put("update_recent_reactions", true);
+      } catch (JSONException impossible) {
+      }
+    td.send(
+        request,
+        r -> {
+          if (isDestroyed()) return;
+          if (type(r).equals("error")) toast("Reaction not available here");
+          refreshRow(target, message, then);
         });
-    return chip;
+  }
+
+  private void refreshRow(long target, long message, Consumer<JSONObject> then) {
+    td.send(
+        obj("getMessage", "chat_id", target, "message_id", message),
+        m -> {
+          if (isDestroyed() || !ready || chat != target || !type(m).equals("message")) return;
+          swapRow(message, m);
+          if (then != null) then.accept(m);
+        });
+  }
+
+  /** The reaction a double tap leaves: chosen in Settings, else the account's own. */
+  private String quickReaction() {
+    String picked = getSharedPreferences("ui", MODE_PRIVATE).getString("quick", "");
+    if (!picked.isEmpty()) return picked;
+    String account = td.defaultReaction == null ? "" : td.defaultReaction.optString("emoji");
+    return account.isEmpty() ? "👍" : account;
+  }
+
+  private void quickReactionSetting() {
+    screen("Double tap", this::menu);
+    String current = getSharedPreferences("ui", MODE_PRIVATE).getString("quick", "");
+    note("Quick reaction: " + quickReaction());
+    LinearLayout row = null;
+    for (int n = 0; n < COMMON_REACTIONS.length; n++) {
+      if (n % 3 == 0) {
+        row = design.line(false);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.bottomMargin = dp(6);
+        list.addView(row, rp);
+      }
+      String emoji = COMMON_REACTIONS[n];
+      TextView chip = new TextView(this);
+      chip.setText(emoji);
+      Ui.size(chip, 24);
+      chip.setGravity(Gravity.CENTER);
+      outline(chip, emoji, emoji.equals(current));
+      chip.setOnClickListener(
+          v -> {
+            getSharedPreferences("ui", MODE_PRIVATE).edit().putString("quick", emoji).apply();
+            onBackPressed();
+          });
+      LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(46), dp(46));
+      cp.leftMargin = cp.rightMargin = dp(3);
+      row.addView(chip, cp);
+    }
+  }
+
+  /** One tap does {@code single}; a second tap right after leaves the quick reaction instead. */
+  private void tap(View view, JSONObject m, Runnable single) {
+    long id = m.optLong("id");
+    if (pendingTap != null) {
+      ui.removeCallbacks(pendingTap);
+      pendingTap = null;
+      if (pendingTapId == id) {
+        String emoji = quickReaction();
+        JSONObject mine = reactions(rowMessages.getOrDefault(id, m)).get(emoji);
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+        setReaction(id, emoji, mine == null || !mine.optBoolean("is_chosen"), null);
+        return;
+      }
+    }
+    int token = page;
+    pendingTapId = id;
+    pendingTap =
+        () -> {
+          pendingTap = null;
+          if (token == page && !isDestroyed()) single.run();
+        };
+    ui.postDelayed(pendingTap, DOUBLE_TAP);
+  }
+
+  /** Reaction pills under a message; the account's own are filled blue. Tap one to toggle it. */
+  private View reactionPills(JSONObject m, boolean out, int perRow) {
+    Map<String, JSONObject> items = reactions(m);
+    if (items.isEmpty()) return null;
+    LinearLayout column = design.line(true);
+    LinearLayout row = null;
+    int n = 0;
+    for (Map.Entry<String, JSONObject> entry : items.entrySet()) {
+      if (n++ % perRow == 0) {
+        row = design.line(false);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
+        rp.topMargin = dp(3);
+        column.addView(row, rp);
+      }
+      String emoji = entry.getKey();
+      boolean chosen = entry.getValue().optBoolean("is_chosen");
+      int count = entry.getValue().optInt("total_count");
+      TextView pill =
+          design.text(count > 1 ? emoji + " " + count : emoji, 11, Color.WHITE, chosen);
+      pill.setGravity(Gravity.CENTER);
+      pill.setPadding(dp(6), dp(1), dp(6), dp(1));
+      GradientDrawable shape = new GradientDrawable();
+      shape.setCornerRadius(dp(10));
+      shape.setColor(chosen ? (out ? 0xffffffff : 0xff189af7) : 0x2affffff);
+      pill.setTextColor(chosen && out ? 0xff0a5a99 : Color.WHITE);
+      pill.setBackground(shape);
+      pill.setContentDescription(emoji + (chosen ? ", yours" : ""));
+      pill.setOnClickListener(
+          v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+            setReaction(m.optLong("id"), emoji, !chosen, null);
+          });
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+      lp.rightMargin = dp(3);
+      row.addView(pill, lp);
+    }
+    return column;
+  }
+
+  /** Downloaded media would otherwise pile up on the watch: trim it once a day. */
+  private void tidyStorage() {
+    SharedPreferences prefs = getSharedPreferences("ui", MODE_PRIVATE);
+    long now = System.currentTimeMillis();
+    if (now - prefs.getLong("tidied", 0) < 86_400_000L) return;
+    prefs.edit().putLong("tidied", now).apply();
+    td.send(
+        obj(
+            "optimizeStorage",
+            "size",
+            200L * 1024 * 1024,
+            "ttl",
+            7 * 86400,
+            "count",
+            -1,
+            "immunity_delay",
+            3600),
+        r -> {});
   }
 
   private void updates() {
@@ -1434,6 +1598,12 @@ public final class MainActivity extends WatchActivity {
               alerts.getCompoundDrawables()[0], null, Tiles.switchLook(this, state[0]), null);
           menuNote.setVisibility(state[0] ? View.VISIBLE : View.GONE);
         });
+    menuRow(
+        R.drawable.emoji,
+        0xff9b6cf0,
+        "Double tap " + quickReaction(),
+        null,
+        this::quickReactionSetting);
     menuRow(
         R.drawable.refresh,
         0xff34c38f,
@@ -1671,6 +1841,7 @@ public final class MainActivity extends WatchActivity {
     TextView status = note("Loading…");
     pendingRows.clear();
     rows.clear();
+    rowMessages.clear();
     composerView = null;
     boolean[] network = {!live};
     Runnable[] fetch = new Runnable[1];
@@ -2252,7 +2423,7 @@ public final class MainActivity extends WatchActivity {
     String body = media == null ? describe(m) : child(content, "caption").optString("text");
     int mediaAt = -1;
     if (media != null) {
-      design.preview(bubble, media, out, () -> showMedia(media));
+      design.preview(bubble, media, out, () -> tap(bubble, m, () -> showMedia(media)));
       if (media.kind != MediaItem.Kind.AUDIO) mediaAt = bubble.getChildCount() - 1;
     }
     boolean sticker = type(content).equals("messageSticker");
@@ -2298,10 +2469,8 @@ public final class MainActivity extends WatchActivity {
         bubble.addView(inlineRow, -2, -2);
       } else bubble.addView(text, -2, -2);
     }
-    StringBuilder counts = new StringBuilder();
-    reactions(m)
-        .forEach((emoji, r) -> counts.append(emoji).append(r.optInt("total_count")).append(" "));
-    TextView clock = design.text(counts + time, 9, out ? 0xffd5ecff : ChatUI.GRAY, false);
+    View pills = reactionPills(m, out, media != null && media.kind == MediaItem.Kind.ROUND ? 2 : 4);
+    TextView clock = design.text(time, 9, out ? 0xffd5ecff : ChatUI.GRAY, false);
     clock.setGravity(Gravity.END);
     if (mediaAt >= 0 && body.isEmpty()) {
       // On media the time is a small translucent chip on the picture itself.
@@ -2325,7 +2494,25 @@ public final class MainActivity extends WatchActivity {
       if (media != null) clock.setPadding(dp(7), 0, dp(7), dp(2));
       bubble.addView(clock, -1, -2);
     }
-    bubble.setOnClickListener(v -> react(m));
+    if (pills != null) {
+      LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+      if (media != null) {
+        pp.leftMargin = dp(5);
+        pp.bottomMargin = dp(2);
+      }
+      // Above the time line where there is one, under the picture otherwise.
+      int before = bubble.indexOfChild(clock);
+      bubble.addView(pills, before >= 0 ? before : bubble.getChildCount(), pp);
+    }
+    rowMessages.put(m.optLong("id"), m);
+    bubble.setOnClickListener(v -> tap(v, m, () -> react(m)));
+    // The space beside a bubble belongs to the message too: media fills its whole bubble.
+    wrap.setOnClickListener(v -> tap(v, m, () -> react(m)));
+    wrap.setOnLongClickListener(
+        v -> {
+          actions(m);
+          return true;
+        });
     bubble.setOnLongClickListener(
         v -> {
           actions(m);
@@ -2880,6 +3067,7 @@ public final class MainActivity extends WatchActivity {
   private void send(long reply, JSONObject content) {
     hadReply = replyId != 0 || reply != 0;
     replyId = 0;
+    getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.CONFIRM);
     submit(Requests.send(chat, reply, content), true);
   }
 
@@ -3233,6 +3421,7 @@ public final class MainActivity extends WatchActivity {
           TextView time = label("0 s", 20, RED);
           try {
             recorder.start(getCacheDir());
+            getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.CONFIRM);
           } catch (Exception e) {
             recorder.discard();
             toast("Microphone unavailable");
