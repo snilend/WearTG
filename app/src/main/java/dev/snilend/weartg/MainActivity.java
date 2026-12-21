@@ -310,9 +310,11 @@ public final class MainActivity extends WatchActivity {
     root.addView(title, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
     if (mark != null) {
       PointF at = ArcPanel.at(this, true, title.avatarDegrees());
-      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
-      lp.leftMargin = Math.round(at.x - dp(12));
-      lp.topMargin = Math.round(at.y - dp(12));
+      int side = plain ? 32 : 24;
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.TOP | Gravity.START);
+      lp.leftMargin = Math.round(at.x - dp(side) / 2f);
+      lp.topMargin = Math.round(at.y - dp(side) / 2f);
+      if (plain) mark.setRotation(title.avatarDegrees());
       root.addView(mark, lp);
     }
     if (action != 0) {
@@ -328,8 +330,10 @@ public final class MainActivity extends WatchActivity {
   }
 
   private ImageButton backMark() {
-    ImageButton b = design.icon(R.drawable.back, "Back", 24, 0xff3a3a40, this::onBackPressed);
-    ringed(b);
+    ImageButton b = design.icon(R.drawable.back, "Back", 24, 0, this::onBackPressed);
+    b.setBackground(null);
+    b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+    b.setPadding(dp(5), dp(5), dp(5), dp(5));
     return b;
   }
 
@@ -579,8 +583,7 @@ public final class MainActivity extends WatchActivity {
   private void searchForm(Consumer<String> done, Runnable cancel) {
     screen("Search", cancel);
     EditText field = inputField("Search chats", "", 1, false);
-    LinearLayout row = design.line(false);
-    row.setGravity(Gravity.CENTER_VERTICAL);
+    list.setPadding(dp(14), dp(66), dp(14), dp(40));
     Runnable go =
         () -> {
           String input = field.getText().toString();
@@ -592,17 +595,17 @@ public final class MainActivity extends WatchActivity {
           done.accept(input);
         };
     field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-    row.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
-    ImageButton lens = design.icon(R.drawable.search, "Search", 34, 0xff189af7, go);
+    add(field);
+    ImageButton lens = design.icon(R.drawable.search, "Search", 40, 0xff189af7, go);
     GradientDrawable g = new GradientDrawable();
     g.setShape(GradientDrawable.OVAL);
     g.setColor(0xff189af7);
     lens.setBackground(g);
     lens.setPadding(dp(8), dp(8), dp(8), dp(8));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
-    lp.leftMargin = dp(6);
-    row.addView(lens, lp);
-    add(row);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
+    lp.gravity = Gravity.CENTER_HORIZONTAL;
+    lp.topMargin = dp(6);
+    list.addView(lens, lp);
     submitOnEnter(field, go);
   }
 

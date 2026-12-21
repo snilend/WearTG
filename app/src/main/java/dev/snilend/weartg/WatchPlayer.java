@@ -201,7 +201,7 @@ final class WatchPlayer extends FrameLayout {
     addView(controls, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
     header = new LinearLayout(activity);
-    Glyph back = new Glyph(Icon.BACK, 0x362b353f, ACCENT);
+    Glyph back = new Glyph(Icon.BACK, 0, ACCENT);
     back.setContentDescription("Close player");
     back.setOnClickListener(v -> close.run());
     ArcPanel band = new ArcPanel(activity, true, label);
@@ -211,6 +211,7 @@ final class WatchPlayer extends FrameLayout {
     LayoutParams backSize = new LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
     backSize.leftMargin = Math.round(backAt.x - dp(12));
     backSize.topMargin = Math.round(backAt.y - dp(12));
+    back.setRotation(band.avatarDegrees());
     controls.addView(back, backSize);
 
     transport = new LinearLayout(activity);

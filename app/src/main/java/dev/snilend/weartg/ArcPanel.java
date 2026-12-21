@@ -62,6 +62,8 @@ final class ArcPanel extends View {
     band.setStrokeCap(Paint.Cap.ROUND);
     band.setStrokeWidth(THICK * unit);
     band.setColor(0xf0242428);
+    text.setSubpixelText(true);
+    text.setLinearText(true);
     text.setColor(top ? 0xffffffff : 0xffd0d0d6);
     text.setTextSize((top ? 11.5f : 12) * unit);
     text.setTypeface(top ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -153,7 +155,7 @@ final class ArcPanel extends View {
       CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
       float sweep = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
       arc.reset();
-      arc.addArc(c - base, c - base, c + base, c + base, 270 + from, sweep);
+      arc.addArc(c - base, c - base, c + base, c + base, 270 + from, sweep + 4);
       canvas.drawTextOnPath(fit.toString(), arc, 0, 0, text);
     } else {
       float base = r + size * .36f;
@@ -162,7 +164,7 @@ final class ArcPanel extends View {
       float sweep = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
       arc.reset();
       // Bottom text reads left to right, so the path runs counter-clockwise.
-      arc.addArc(c - base, c - base, c + base, c + base, 90 + sweep * .5f, -sweep);
+      arc.addArc(c - base, c - base, c + base, c + base, 90 + sweep * .5f + 2, -sweep - 4);
       canvas.drawTextOnPath(fit.toString(), arc, 0, 0, text);
     }
   }
