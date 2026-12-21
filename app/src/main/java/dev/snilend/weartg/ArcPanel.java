@@ -81,13 +81,22 @@ final class ArcPanel extends View {
     float width = text.measureText(fit, 0, fit.length()) / unit;
     float base = orbit(getContext()) - text.getTextSize() * .36f;
     float textDeg = (float) Math.toDegrees(width * unit / base);
-    // The name is centred on the screen; the avatar sits just left of it.
-    float side = avatar ? deg(14) : 0;
-    topHalf = Math.max(8, textDeg / 2 + side + deg(2));
-    topRight = topHalf; // the band is symmetric about the vertical axis
-    textFrom = -textDeg / 2;
-    avatarAt = textFrom - deg(14);
-    groupEnd = textDeg / 2 + deg(4);
+    if (avatar) {
+      // Avatar and name are centred together as one group, with a clear gap between them.
+      float slot = deg(24 + 9);
+      float group = (slot + textDeg) / 2;
+      topHalf = Math.max(10, group - deg(10));
+      topRight = topHalf;
+      avatarAt = -group + deg(12);
+      textFrom = -group + slot;
+      groupEnd = group + deg(4);
+    } else {
+      topHalf = Math.max(8, textDeg / 2 + deg(8));
+      topRight = topHalf;
+      textFrom = -textDeg / 2;
+      avatarAt = textFrom - deg(14);
+      groupEnd = textDeg / 2 + deg(4);
+    }
   }
 
   /** Where the avatar's centre sits on the band, degrees from the top. */
