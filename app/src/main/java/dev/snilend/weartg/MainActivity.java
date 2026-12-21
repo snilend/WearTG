@@ -675,6 +675,9 @@ public final class MainActivity extends WatchActivity {
     }
     if (kind.equals("updateMessageSendFailed")) toast("Message failed to send");
     if (chat != 0 && applyInPlace(kind, event)) return;
+    // An open conversation is updated in place; rebuilding it on read/last-message updates made the
+    // whole screen flash right after opening a chat (which itself triggers those updates).
+    if (chat != 0 && liveThread && kind.matches("update(ChatLastMessage|ChatReadInbox)")) return;
     if (kind.matches(
         "update(NewMessage|MessageSendSucceeded|MessageSendFailed|DeleteMessages|MessageContent|ChatLastMessage|ChatReadInbox|ChatTitle|ChatPhoto)")) {
       long id = event.optLong("chat_id", child(event, "message").optLong("chat_id"));
@@ -1452,9 +1455,47 @@ public final class MainActivity extends WatchActivity {
     return list.getHeight() - scroll.getHeight() - scroll.getScrollY() < dp(24);
   }
 
+  /** Hides the message field and its buttons where this account may not post (most channels). */
+  private void checkWriteRights(JSONObject info, long target, ChatUI style, List<View> parts) {
+    JSONObject kind = child(info, "type");
+    boolean base = child(info, "permissions").optBoolean("can_send_basic_messages", true);
+    Consumer<Boolean> apply =
+        allowed -> {
+          if (allowed || isDestroyed() || !ready || style != design || chat != target) return;
+          for (View v : parts) v.setVisibility(View.GONE);
+          if (composerView != null) composerView.setMinimumHeight(dp(8));
+        };
+    String t = type(kind);
+    if (t.equals("chatTypeSupergroup")) {
+      td.send(
+          obj("getSupergroup", "supergroup_id", kind.optLong("supergroup_id")),
+          g -> apply.accept(type(g).equals("error") || canPost(child(g, "status"), g.optBoolean("is_channel"), base)));
+    } else if (t.equals("chatTypeBasicGroup")) {
+      td.send(
+          obj("getBasicGroup", "basic_group_id", kind.optLong("basic_group_id")),
+          g -> apply.accept(type(g).equals("error") || canPost(child(g, "status"), false, base)));
+    } else apply.accept(base);
+  }
+
+  private static boolean canPost(JSONObject status, boolean channel, boolean groupDefault) {
+    switch (type(status)) {
+      case "chatMemberStatusCreator":
+        return status.optBoolean("is_member", true);
+      case "chatMemberStatusAdministrator":
+        return !channel || child(status, "rights").optBoolean("can_post_messages");
+      case "chatMemberStatusRestricted":
+        return !channel && child(status, "permissions").optBoolean("can_send_basic_messages");
+      case "chatMemberStatusMember":
+        return !channel && groupDefault;
+      default: // left, banned or unknown
+        return false;
+    }
+  }
+
   private void renderHistory(long before, String query) {
     boolean live = before == 0 && query.isEmpty();
     liveThread = live;
+    List<View> writeParts = new ArrayList<>();
     ArcPanel header = new ArcPanel(this, true, title, true);
     header.click(this::options);
     header.setContentDescription("Chat profile");
@@ -1480,6 +1521,7 @@ public final class MainActivity extends WatchActivity {
       ArcPanel field = new ArcPanel(this, false, replyId == 0 ? "Message" : "Reply…");
       field.click(() -> compose(replyId, null, ""));
       root.addView(field, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+      writeParts.add(field);
       float edgeAngle = ArcPanel.BOTTOM_HALF + 20;
       PointF plusAt = ArcPanel.at(this, false, -edgeAngle), micAt = ArcPanel.at(this, false, edgeAngle);
       ImageButton plus = design.icon(R.drawable.plus, "Attachments and stickers", 28, 0xff2c2c31, this::attachments);
@@ -1497,6 +1539,7 @@ public final class MainActivity extends WatchActivity {
         lp.leftMargin = Math.round(at.x - dp(14));
         lp.topMargin = Math.round(at.y - dp(14));
         root.addView((View) spec[0], lp);
+        writeParts.add((View) spec[0]);
       }
       if (replyId != 0) {
         LinearLayout card = design.replyCard(replyPreview, () -> {
@@ -1506,6 +1549,7 @@ public final class MainActivity extends WatchActivity {
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(150), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         cp.bottomMargin = dp((int) (ArcPanel.GAP + ArcPanel.THICK + 4));
         root.addView(card, cp);
+        writeParts.add(card);
       }
     }
     root.setTag("wt-root");
@@ -1519,6 +1563,7 @@ public final class MainActivity extends WatchActivity {
           if (isDestroyed() || !ready || style != design) return;
           head.removeAllViews();
           head.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), dp(24), dp(24));
+          checkWriteRights(info, target, style, writeParts);
         });
     TextView status = note("Loading…");
     pendingRows.clear();
@@ -1846,7 +1891,12 @@ public final class MainActivity extends WatchActivity {
               show.accept(u);
             });
     } else if (!out && !bare) {
-      TextView channel = design.text(title, 11, ChatUI.ACCENT, true);
+      TextView channel = design.text(title, 10, ChatUI.ACCENT, true);
+      // Keeps the name off both the bubble edge and the media below it.
+      if (media != null) channel.setPadding(dp(7), dp(3), dp(7), dp(4));
+      else channel.setPadding(0, 0, 0, dp(1));
+      channel.setSingleLine(true);
+      channel.setEllipsize(TextUtils.TruncateAt.END);
       bubble.addView(channel, -1, -2);
     }
     String body = media == null ? describe(m) : child(content, "caption").optString("text");

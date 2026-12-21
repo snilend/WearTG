@@ -259,8 +259,23 @@ public final class WatchScroll extends ScrollView {
       e.oy = list.getTop() + row.getTop() - scroll + (v == row ? 0 : v.getTop());
       e.w = v.getWidth();
       e.h = v.getHeight();
-      if (e.oy + e.h < -radius * .1f || e.oy > getHeight() + radius * .1f || e.w <= 0 || e.h <= 0)
+      if (e.oy + e.h < -radius * .1f || e.oy > getHeight() + radius * .1f || e.w <= 0 || e.h <= 0) {
+        // Out of the window: drop any earlier shift, otherwise a fast scroll leaves this module
+        // translated back onto the screen as a phantom at the edge.
+        v.setScaleX(1);
+        v.setScaleY(1);
+        v.setTranslationY(0);
+        v.setAlpha(1);
+        hidden.remove(v);
+        View gone = COMPANIONS.get(row);
+        if (gone != null) {
+          gone.setScaleX(1);
+          gone.setScaleY(1);
+          gone.setTranslationY(0);
+          gone.setAlpha(1);
+        }
         continue;
+      }
       items.add(e);
     }
     if (!round) {
