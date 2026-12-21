@@ -698,6 +698,10 @@ public final class MainActivity extends WatchActivity {
       }
     }
     if (kind.equals("updateMessageSendFailed")) toast("Message failed to send");
+    if (kind.equals("updateChatReadOutbox")) {
+      if (event.optLong("chat_id") == chat) readUpTo(event.optLong("last_read_outbox_message_id"));
+      return;
+    }
     if (kind.equals("updateMessageInteractionInfo")) {
       if (event.optLong("chat_id") == chat && rows.containsKey(event.optLong("message_id")))
         refreshRow(chat, event.optLong("message_id"), null);
@@ -1023,6 +1027,8 @@ public final class MainActivity extends WatchActivity {
   /** Rows of the live conversation by message id, for in-place updates without a rebuild. */
   private final Map<Long, View> rows = new HashMap<>();
   private final Map<Long, JSONObject> rowMessages = new HashMap<>();
+  private final Map<Long, TextView> clocks = new HashMap<>();
+  private long readUpTo;
   private final List<JSONObject> pendingRows = new ArrayList<>();
   private LinearLayout composerView;
   private long replyId;
@@ -1496,29 +1502,47 @@ public final class MainActivity extends WatchActivity {
     ui.postDelayed(pendingTap, DOUBLE_TAP);
   }
 
-  /** Reaction pills under a message; the account's own are filled blue. Tap one to toggle it. */
-  private View reactionPills(JSONObject m, boolean out, int perRow) {
+  /** One line: reactions on the left, the time on the right. */
+  private LinearLayout beside(View pills, TextView clock, boolean spread) {
+    LinearLayout line = design.line(false);
+    line.setGravity(Gravity.CENTER_VERTICAL);
+    line.addView(pills, new LinearLayout.LayoutParams(-2, -2));
+    if (spread) line.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+    clock.setPadding(dp(4), clock.getPaddingTop(), clock.getPaddingRight(), clock.getPaddingBottom());
+    line.addView(clock, new LinearLayout.LayoutParams(-2, -2));
+    return line;
+  }
+
+  /** One check: delivered to Telegram. Two: the other side has read it. */
+  private void tick(long message, TextView clock, String time) {
+    clock.setTag(time);
+    clock.setText(time + (message <= readUpTo ? " ✓✓" : " ✓"));
+  }
+
+  private void readUpTo(long message) {
+    readUpTo = Math.max(readUpTo, message);
+    clocks.forEach((id, clock) -> tick(id, clock, (String) clock.getTag()));
+  }
+
+  /** The reactions on the time line; the account's own are filled. Tap one to toggle it. */
+  private View reactionPills(JSONObject m, boolean out, int most) {
     Map<String, JSONObject> items = reactions(m);
     if (items.isEmpty()) return null;
-    LinearLayout column = design.line(true);
-    LinearLayout row = null;
-    int n = 0;
-    for (Map.Entry<String, JSONObject> entry : items.entrySet()) {
-      if (n++ % perRow == 0) {
-        row = design.line(false);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-        rp.topMargin = dp(3);
-        column.addView(row, rp);
-      }
-      String emoji = entry.getKey();
-      boolean chosen = entry.getValue().optBoolean("is_chosen");
-      int count = entry.getValue().optInt("total_count");
-      TextView pill =
-          design.text(count > 1 ? emoji + " " + count : emoji, 11, Color.WHITE, chosen);
-      pill.setGravity(Gravity.CENTER);
-      pill.setPadding(dp(6), dp(1), dp(6), dp(1));
+    // The account's own come first, so they are never the ones folded into "+N".
+    List<Map.Entry<String, JSONObject>> ordered = new ArrayList<>(items.entrySet());
+    ordered.sort(
+        (x, y) ->
+            Boolean.compare(
+                y.getValue().optBoolean("is_chosen"), x.getValue().optBoolean("is_chosen")));
+    LinearLayout row = design.line(false);
+    for (int n = 0; n < ordered.size() && n < most; n++) {
+      String emoji = ordered.get(n).getKey();
+      boolean chosen = ordered.get(n).getValue().optBoolean("is_chosen");
+      int count = ordered.get(n).getValue().optInt("total_count");
+      TextView pill = design.text(count > 1 ? emoji + count : emoji, 9, Color.WHITE, chosen);
+      pill.setPadding(dp(3), 0, dp(3), 0);
       GradientDrawable shape = new GradientDrawable();
-      shape.setCornerRadius(dp(10));
+      shape.setCornerRadius(dp(8));
       shape.setColor(chosen ? (out ? 0xffffffff : 0xff189af7) : 0x2affffff);
       pill.setTextColor(chosen && out ? 0xff0a5a99 : Color.WHITE);
       pill.setBackground(shape);
@@ -1529,10 +1553,12 @@ public final class MainActivity extends WatchActivity {
             setReaction(m.optLong("id"), emoji, !chosen, null);
           });
       LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-      lp.rightMargin = dp(3);
+      lp.rightMargin = dp(2);
       row.addView(pill, lp);
     }
-    return column;
+    if (ordered.size() > most)
+      row.addView(design.text("+" + (ordered.size() - most), 9, Color.WHITE, false), -2, -2);
+    return row;
   }
 
   /** Downloaded media would otherwise pile up on the watch: trim it once a day. */
@@ -1835,6 +1861,7 @@ public final class MainActivity extends WatchActivity {
           head.removeAllViews();
           head.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), dp(24), dp(24));
           checkWriteRights(info, target, style, writeParts);
+          if (chat == target) readUpTo(info.optLong("last_read_outbox_message_id"));
         });
     long focus = focusMessage;
     focusMessage = 0;
@@ -1842,6 +1869,8 @@ public final class MainActivity extends WatchActivity {
     pendingRows.clear();
     rows.clear();
     rowMessages.clear();
+    clocks.clear();
+    readUpTo = 0;
     composerView = null;
     boolean[] network = {!live};
     Runnable[] fetch = new Runnable[1];
@@ -2461,7 +2490,7 @@ public final class MainActivity extends WatchActivity {
       text.setMaxWidth(dp(out ? 170 : 158));
       text.setMinWidth(dp(24));
       text.setPadding(media == null ? 0 : dp(7), media == null ? dp(2) : dp(6), media == null ? 0 : dp(7), dp(2));
-      inline = media == null && body.length() <= 15 && body.indexOf('\n') < 0;
+      inline = media == null && reactions(m).isEmpty() && body.length() <= 15 && body.indexOf('\n') < 0;
       if (inline) {
         inlineRow = design.line(false);
         inlineRow.setGravity(Gravity.BOTTOM);
@@ -2469,8 +2498,14 @@ public final class MainActivity extends WatchActivity {
         bubble.addView(inlineRow, -2, -2);
       } else bubble.addView(text, -2, -2);
     }
-    View pills = reactionPills(m, out, media != null && media.kind == MediaItem.Kind.ROUND ? 2 : 4);
+    View pills =
+        reactionPills(
+            m, out, media == null || media.kind == MediaItem.Kind.AUDIO ? 3 : media.kind == MediaItem.Kind.ROUND ? 1 : 2);
     TextView clock = design.text(time, 9, out ? 0xffd5ecff : ChatUI.GRAY, false);
+    if (out && state.isEmpty()) {
+      clocks.put(m.optLong("id"), clock);
+      tick(m.optLong("id"), clock, time);
+    }
     clock.setGravity(Gravity.END);
     if (mediaAt >= 0 && body.isEmpty()) {
       // On media the time is a small translucent chip on the picture itself.
@@ -2485,24 +2520,19 @@ public final class MainActivity extends WatchActivity {
       FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
       cp.rightMargin = dp(6);
       cp.bottomMargin = dp(6);
-      holder.addView(clock, cp);
+      holder.addView(pills == null ? clock : beside(pills, clock, false), cp);
       bubble.addView(holder, mediaAt, tp);
     } else if (inline) {
       clock.setPadding(dp(10), 0, 0, dp(3));
       inlineRow.addView(clock, -2, -2);
     } else {
       if (media != null) clock.setPadding(dp(7), 0, dp(7), dp(2));
-      bubble.addView(clock, -1, -2);
-    }
-    if (pills != null) {
-      LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
-      if (media != null) {
-        pp.leftMargin = dp(5);
-        pp.bottomMargin = dp(2);
+      if (pills == null) bubble.addView(clock, -1, -2);
+      else {
+        LinearLayout line = beside(pills, clock, true);
+        if (media != null) line.setPadding(dp(5), 0, 0, dp(2));
+        bubble.addView(line, -1, -2);
       }
-      // Above the time line where there is one, under the picture otherwise.
-      int before = bubble.indexOfChild(clock);
-      bubble.addView(pills, before >= 0 ? before : bubble.getChildCount(), pp);
     }
     rowMessages.put(m.optLong("id"), m);
     bubble.setOnClickListener(v -> tap(v, m, () -> react(m)));

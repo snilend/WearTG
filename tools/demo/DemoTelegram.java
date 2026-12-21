@@ -169,6 +169,7 @@ final class Telegram {
         }
         r = obj("chat", "id", chat, "title", NAMES[i], "unread_count", i == 0 ? 3 : i == 2 ? 7 : 0,
             "type", group(chat) ? obj("chatTypeSupergroup", "supergroup_id", chat) : obj("chatTypePrivate", "user_id", chat),
+            "last_read_outbox_message_id", 55,
             "notification_settings", obj("chatNotificationSettings", "mute_for", 0, "use_default_mute_for", true),
             "positions", new JSONArray().put(obj("chatPosition", "list", obj("chatListMain"), "is_pinned", false)),
             "last_message", msg(chat, 61, false, chat, text(LINES[i])),
