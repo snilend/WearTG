@@ -3076,8 +3076,12 @@ public final class MainActivity extends WatchActivity {
   private void voice(long reply) {
     screen(reply != 0 ? "Voice reply" : "Voice note", this::latest);
     note("Up to 60 seconds. Review before sending.");
-    primary(
+    iconTile(
+        R.drawable.mic,
+        0xffe5484d,
         "Record",
+        SKY,
+        INK,
         () -> {
           if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
               != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -3104,8 +3108,8 @@ public final class MainActivity extends WatchActivity {
                   else ui.postDelayed(this, 250);
                 }
               });
-          primary("Stop", () -> reviewVoice(reply));
-          button("Discard", this::onBackPressed);
+          iconTile(R.drawable.stop, 0xffe5484d, "Stop", SKY, INK, () -> reviewVoice(reply));
+          iconTile(R.drawable.trash, 0xff6b6b73, "Discard", Color.WHITE, PANEL, this::onBackPressed);
         });
   }
 
@@ -3124,19 +3128,19 @@ public final class MainActivity extends WatchActivity {
     screen(title, this::latest);
     reviewDraft = file;
     note("Voice note • " + duration + " s");
-    button("Play", () -> play(file.getAbsolutePath()));
-    primary(
+    iconTile(R.drawable.play_media, 0xff2b95e9, "Play", Color.WHITE, PANEL, () -> play(file.getAbsolutePath()));
+    iconTile(
+        R.drawable.send,
+        0xff189af7,
         "Send",
+        SKY,
+        INK,
         () -> {
           stopAudio();
           reviewDraft = null;
           send(reply, Requests.voice(file.getAbsolutePath(), duration));
         });
-    button(
-        "Discard",
-        () -> {
-          onBackPressed();
-        });
+    iconTile(R.drawable.trash, 0xff6b6b73, "Discard", Color.WHITE, PANEL, this::onBackPressed);
   }
 
   private void play(String path) {
