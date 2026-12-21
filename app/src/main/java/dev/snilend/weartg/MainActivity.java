@@ -771,6 +771,12 @@ public final class MainActivity extends WatchActivity {
     scroll.post(() -> scroll.scrollTo(0, scroll.getChildAt(0).getHeight()));
   }
 
+  /** True when the open conversation is somewhere below the current page (menus, stickers). */
+  private boolean threadAnywhere() {
+    for (Previous p : historyStack) if (p.thread && p.id == chat) return true;
+    return false;
+  }
+
   private boolean threadBelow() {
     return !historyStack.isEmpty()
         && historyStack.peek().thread
@@ -2359,7 +2365,10 @@ public final class MainActivity extends WatchActivity {
     return face;
   }
 
+  private boolean hadReply;
+
   private void send(long reply, JSONObject content) {
+    hadReply = replyId != 0 || reply != 0;
     replyId = 0;
     submit(Requests.send(chat, reply, content), true);
   }
@@ -2370,6 +2379,22 @@ public final class MainActivity extends WatchActivity {
 
   private void submit(JSONObject request, boolean sending) {
     dismissPopup();
+    if (sending && threadAnywhere() && !hadReply) {
+      // Back to the conversation at once and send in the background: the new message is
+      // appended in place, with no "Working…" screen and no rebuild flash.
+      Previous prev;
+      do prev = historyStack.pop();
+      while (!(prev.thread && prev.id == chat));
+      prev.restore();
+      scroll.post(() -> scroll.scrollTo(0, scroll.getChildAt(0).getHeight()));
+      td.send(
+          request,
+          r -> {
+            if (!isDestroyed() && type(r).equals("error"))
+              toast("Check chat before retrying • " + r.optInt("code"));
+          });
+      return;
+    }
     View current = list;
     current.setVisibility(View.GONE);
     TextView working = new TextView(this);
