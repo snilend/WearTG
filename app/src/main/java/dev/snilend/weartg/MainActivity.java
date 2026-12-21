@@ -1881,11 +1881,63 @@ public final class MainActivity extends WatchActivity {
                       return;
                     }
                     status.setVisibility(View.GONE);
+                    java.util.List<ImageView> faces = new ArrayList<>();
                     for (Object[] f : found) {
-                      TextView row =
-                          Tiles.valueTile(this, list, String.valueOf(f[1]), sizeText((Long) f[2]), () -> sendUri((android.net.Uri) f[0]));
-                      row.setMaxLines(3);
+                      LinearLayout row = design.line(false);
+                      row.setGravity(Gravity.CENTER_VERTICAL);
+                      row.setPadding(dp(8), dp(6), dp(14), dp(6));
+                      GradientDrawable card = new GradientDrawable();
+                      card.setColor(PANEL);
+                      card.setCornerRadius(dp(26));
+                      row.setBackground(card);
+                      ImageView face = new ImageView(this);
+                      face.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                      GradientDrawable box = new GradientDrawable();
+                      box.setColor(0xff2f2f34);
+                      box.setCornerRadius(dp(18));
+                      face.setBackground(box);
+                      face.setClipToOutline(true);
+                      face.setImageResource(heading.equals("Audio") ? R.drawable.mic : R.drawable.file);
+                      face.setColorFilter(0xff8a8a93);
+                      face.setPadding(dp(11), dp(11), dp(11), dp(11));
+                      row.addView(face, dp(44), dp(44));
+                      faces.add(face);
+                      TextView label = new TextView(this);
+                      label.setText(f[1] + "\n" + sizeText((Long) f[2]));
+                      Ui.size(label, 12);
+                      label.setTextColor(Color.WHITE);
+                      label.setMaxLines(3);
+                      label.setEllipsize(TextUtils.TruncateAt.END);
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                      lp.leftMargin = dp(10);
+                      row.addView(label, lp);
+                      android.net.Uri uri = (android.net.Uri) f[0];
+                      row.setOnClickListener(v -> sendUri(uri));
+                      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+                      rp.bottomMargin = dp(4);
+                      list.addView(row, rp);
                     }
+                    // Previews are decoded one by one in the background and dropped in as they arrive.
+                    new Thread(
+                            () -> {
+                              int size = dp(44);
+                              for (int i = 0; i < found.size() && !isDestroyed(); i++) {
+                                try {
+                                  android.graphics.Bitmap bmp =
+                                      getContentResolver()
+                                          .loadThumbnail((android.net.Uri) found.get(i)[0], new android.util.Size(size * 2, size * 2), null);
+                                  ImageView target = faces.get(i);
+                                  ui.post(
+                                      () -> {
+                                        target.setPadding(0, 0, 0, 0);
+                                        target.clearColorFilter();
+                                        target.setImageBitmap(bmp);
+                                      });
+                                } catch (java.io.IOException | RuntimeException ignored) {
+                                }
+                              }
+                            })
+                        .start();
                   });
             })
         .start();
