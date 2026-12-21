@@ -1761,79 +1761,155 @@ public final class MainActivity extends WatchActivity {
     }
   }
 
-  private void loadMap(ImageView view, JSONObject where, int width, int height) {
-    ChatUI style = design;
-    td.send(
-        obj(
-            "getMapThumbnailFile",
-            "location",
-            obj(
-                "location",
-                "latitude",
-                where.optDouble("latitude"),
-                "longitude",
-                where.optDouble("longitude"),
-                "horizontal_accuracy",
-                0.0),
-            "zoom",
-            15,
-            "width",
-            width * 2,
-            "height",
-            height * 2,
-            "scale",
-            1,
-            "chat_id",
-            chat),
-        file -> {
-          if (isDestroyed() || !ready || design != style || type(file).equals("error")) return;
-          if (MediaItem.valid(file)) images.load(view, file, dp(width));
-        });
+  /** A neutral grey tile with a pin, used instead of a map picture. */
+  private void placeholder(ImageView view, android.graphics.drawable.Drawable background) {
+    view.setBackground(background);
+    view.setClipToOutline(true);
+    view.setImageResource(R.drawable.place);
+    view.setColorFilter(0xff8a8a93);
+    view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    view.setPadding(dp(24), dp(14), dp(24), dp(14));
   }
 
   private void locationScreen(JSONObject m) {
     JSONObject content = child(m, "content");
     JSONObject where = locationOf(content);
-    screen(title, this::latest);
+    screen("Location", this::latest);
     if (where == null) return;
     ImageView map = new ImageView(this);
-    map.setScaleType(ImageView.ScaleType.CENTER_CROP);
-    map.setBackground(design.shape(0xff121b26, 13));
-    map.setClipToOutline(true);
-    list.addView(map, new LinearLayout.LayoutParams(-1, dp(140)));
-    loadMap(map, where, 180, 140);
+    placeholder(map, design.shape(0xff2a2a2e, 13));
+    map.setContentDescription("Location");
+    list.addView(map, new LinearLayout.LayoutParams(-1, dp(96)));
     if (type(content).equals("messageVenue")) {
       JSONObject venue = child(content, "venue");
       label(venue.optString("title"), 16, Color.WHITE);
       if (!venue.optString("address").isEmpty()) note(venue.optString("address"));
-    } else label("📍 Location", 16, Color.WHITE);
+    }
     note(String.format(Locale.ROOT, "%.5f, %.5f", where.optDouble("latitude"), where.optDouble("longitude")));
     button("Message actions", () -> actions(m));
   }
 
-  private static final int PICK_FILE = 31;
   private static final long MAX_FILE = 50L << 20;
 
-  /** Opens the system file picker; the chosen file is copied to the app cache and sent as a document. */
+  /** Wear OS has no system document picker (only stubs that show an error): use the built-in browser. */
   private void pickFile() {
-    Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
-    try {
-      startActivityForResult(intent, PICK_FILE);
-    } catch (RuntimeException e) {
-      toast("No file picker on this watch");
-    }
+    fileBrowser();
+  }
+
+  private static final int MEDIA_PERMISSION = 41;
+
+  private boolean mediaAllowed() {
+    if (android.os.Build.VERSION.SDK_INT < 33) return true;
+    for (String p :
+        new String[] {
+          android.Manifest.permission.READ_MEDIA_IMAGES,
+          android.Manifest.permission.READ_MEDIA_VIDEO,
+          android.Manifest.permission.READ_MEDIA_AUDIO
+        })
+      if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+    return true;
   }
 
   @Override
-  protected void onActivityResult(int request, int result, Intent data) {
-    super.onActivityResult(request, result, data);
-    if (request != PICK_FILE || result != RESULT_OK || data == null || data.getData() == null) return;
-    android.net.Uri uri = data.getData();
+  public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(request, permissions, results);
+    if (request == MEDIA_PERMISSION) fileBrowser();
+  }
+
+  /** Built-in browser: photos, videos and audio from the watch, plus the app's own "send" folder. */
+  private void fileBrowser() {
+    screen("File", this::attachments);
+    if (!mediaAllowed()) {
+      note("Allow access to media on the watch to attach files from it.");
+      primary(
+          "Allow",
+          () ->
+              requestPermissions(
+                  new String[] {
+                    android.Manifest.permission.READ_MEDIA_IMAGES,
+                    android.Manifest.permission.READ_MEDIA_VIDEO,
+                    android.Manifest.permission.READ_MEDIA_AUDIO
+                  },
+                  MEDIA_PERMISSION));
+      return;
+    }
+    iconTile(R.drawable.file, 0xff2b95e9, "Photos", Color.WHITE, PANEL, () -> mediaList("Photos", android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI));
+    iconTile(R.drawable.play_media, 0xfff0932b, "Videos", Color.WHITE, PANEL, () -> mediaList("Videos", android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI));
+    iconTile(R.drawable.mic, 0xff9b6cf0, "Audio", Color.WHITE, PANEL, () -> mediaList("Audio", android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI));
+    iconTile(R.drawable.saved, 0xff34c38f, "Send folder", Color.WHITE, PANEL, this::sendFolder);
+  }
+
+  private static String sizeText(long bytes) {
+    return bytes >= 1 << 20
+        ? String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+        : Math.max(1, bytes / 1024) + " KB";
+  }
+
+  private void mediaList(String heading, android.net.Uri collection) {
+    screen(heading, this::fileBrowser);
+    TextView status = note("Loading…");
+    new Thread(
+            () -> {
+              java.util.List<Object[]> found = new ArrayList<>();
+              try (android.database.Cursor c =
+                  getContentResolver()
+                      .query(
+                          collection,
+                          new String[] {
+                            android.provider.MediaStore.MediaColumns._ID,
+                            android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                            android.provider.MediaStore.MediaColumns.SIZE
+                          },
+                          null,
+                          null,
+                          android.provider.MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
+                while (c != null && c.moveToNext() && found.size() < 40)
+                  found.add(
+                      new Object[] {
+                        android.content.ContentUris.withAppendedId(collection, c.getLong(0)),
+                        c.getString(1),
+                        c.getLong(2)
+                      });
+              } catch (RuntimeException ignored) {
+              }
+              ui.post(
+                  () -> {
+                    if (isDestroyed()) return;
+                    if (found.isEmpty()) {
+                      status.setText("Nothing here yet");
+                      return;
+                    }
+                    status.setVisibility(View.GONE);
+                    for (Object[] f : found) {
+                      TextView row =
+                          Tiles.valueTile(this, list, String.valueOf(f[1]), sizeText((Long) f[2]), () -> sendUri((android.net.Uri) f[0]));
+                      row.setMaxLines(3);
+                    }
+                  });
+            })
+        .start();
+  }
+
+  private void sendFolder() {
+    screen("Send folder", this::fileBrowser);
+    java.io.File dir = getExternalFilesDir("send");
+    java.io.File[] files = dir == null ? null : dir.listFiles();
+    if (files == null || files.length == 0) {
+      note("Put files into Android/data/dev.snilend.weartg/files/send on the watch (for example with adb push), then open this list again.");
+      return;
+    }
+    for (java.io.File f : files)
+      if (f.isFile())
+        Tiles.valueTile(this, list, f.getName(), sizeText(f.length()), () -> sendUri(android.net.Uri.fromFile(f)));
+  }
+
+  /** Copies the chosen file to the app cache and sends it as a document to the open chat. */
+  private void sendUri(android.net.Uri uri) {
     long target = chat, reply = replyId;
     toast("Preparing file…");
     new Thread(
             () -> {
-              String name = "file";
+              String name = uri.getLastPathSegment() == null ? "file" : uri.getLastPathSegment();
               long size = -1;
               try (android.database.Cursor c =
                   getContentResolver().query(uri, null, null, null, null)) {
@@ -2017,13 +2093,10 @@ public final class MainActivity extends WatchActivity {
     JSONObject where = locationOf(content);
     if (where != null) {
       ImageView map = new ImageView(this);
-      map.setScaleType(ImageView.ScaleType.CENTER_CROP);
-      map.setBackground(design.mediaMask(0xff121b26, out));
-      map.setClipToOutline(true);
-      map.setContentDescription("Map preview");
+      placeholder(map, design.mediaMask(0xff2a2a2e, out));
+      map.setContentDescription("Location");
       bubble.addView(map, dp(out ? 168 : 160), dp(88));
       mediaAt = bubble.getChildCount() - 1;
-      loadMap(map, where, 132, 84);
       map.setOnClickListener(v -> locationScreen(m));
       map.setOnLongClickListener(v -> bubble.performLongClick());
       body = type(content).equals("messageVenue") ? child(content, "venue").optString("title") : "";
