@@ -367,8 +367,8 @@ public final class MainActivity extends WatchActivity {
     View fade = new View(this);
     fade.setBackground(
         new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xf5000000, 0xe6000000, 0x00000000}));
-    root.addView(fade, new FrameLayout.LayoutParams(-1, dp(98), Gravity.TOP));
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x99000000, 0x4d000000, 0x00000000}));
+    root.addView(fade, new FrameLayout.LayoutParams(-1, dp(76), Gravity.TOP));
     root.addView(new ArcClock(this), new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     ImageButton menuButton = design.icon(R.drawable.more, "Menu", 30, 0xff3a3a40, this::menu);
     ringed(menuButton);
