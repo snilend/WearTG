@@ -529,7 +529,7 @@ public final class MainActivity extends WatchActivity {
 
 
   /** Rounded text field shared by every input screen. */
-  private EditText inputField(String hint, String value, int kind, boolean sending) {
+  private EditText inputField(String hint, CharSequence value, int kind, boolean sending) {
     EditText field = new EditText(this);
     field.setHint(hint);
     field.setTextColor(Color.WHITE);
@@ -2512,7 +2512,7 @@ public final class MainActivity extends WatchActivity {
     }
   }
 
-  private void compose(long reply, JSONObject edit, String draft) {
+  private void compose(long reply, JSONObject edit, CharSequence draft) {
     screen(null, this::latest);
     list.setPadding(dp(14), dp(30), dp(14), dp(34));
     EditText field =
@@ -2540,7 +2540,7 @@ public final class MainActivity extends WatchActivity {
               obj(
                   "inputMessageText",
                   "text",
-                  obj("formattedText", "text", s, "entities", new JSONArray()));
+                  obj("formattedText", "text", s, "entities", entitiesOf(field.getText())));
           if (edit != null)
             submit(
                 obj(
@@ -2558,7 +2558,7 @@ public final class MainActivity extends WatchActivity {
     FrameLayout root = band(title, chatFace(), 0, null, null, true, false);
     float edge = ArcPanel.BOTTOM_HALF + 20;
     if (edit == null) {
-      orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 28, () -> emojis(reply, edit, field.getText().toString()));
+      orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 28, () -> emojis(reply, edit, new android.text.SpannableStringBuilder(field.getText())));
       orbitButton(root, R.drawable.mic, "Voice note", 0xff2c2c31, edge, 28, () -> voice(reply));
     }
     orbitButton(
@@ -2573,25 +2573,173 @@ public final class MainActivity extends WatchActivity {
     "🍕","🍔","☕","🍺","🎂","🎁","🚗","✈","🏠","📱","💻","🎵"
   };
 
-  /** Emoji grid for the message field: tapping one returns to the editor with it appended. */
-  private void emojis(long reply, JSONObject edit, String draft) {
+  /** Marks a character in the message field as a Telegram custom (Premium) emoji. */
+  private static final class CustomEmoji {
+    final String id;
+
+    CustomEmoji(String id) {
+      this.id = id;
+    }
+  }
+
+  private static JSONArray entitiesOf(CharSequence text) {
+    JSONArray entities = new JSONArray();
+    if (!(text instanceof android.text.Spanned)) return entities;
+    android.text.Spanned spanned = (android.text.Spanned) text;
+    for (CustomEmoji e : spanned.getSpans(0, spanned.length(), CustomEmoji.class)) {
+      int from = spanned.getSpanStart(e), to = spanned.getSpanEnd(e);
+      if (to <= from) continue;
+      entities.put(
+          obj(
+              "textEntity",
+              "offset",
+              from,
+              "length",
+              to - from,
+              "type",
+              obj("textEntityTypeCustomEmoji", "custom_emoji_id", e.id)));
+    }
+    return entities;
+  }
+
+  private static CharSequence withEmoji(CharSequence draft, String fallback, String customId) {
+    android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder(draft);
+    int from = out.length();
+    out.append(fallback);
+    if (customId != null)
+      out.setSpan(new CustomEmoji(customId), from, out.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    return out;
+  }
+
+  /**
+   * Emoji for the message field: the standard set, then the account's custom emoji packs. Custom
+   * emoji travel as entities and need Telegram Premium to send.
+   */
+  private void emojis(long reply, JSONObject edit, CharSequence draft) {
     screen("Emoji", () -> compose(reply, edit, draft));
     list.setPadding(dp(10), dp(46), dp(10), dp(40));
-    for (int i = 0; i < EMOJI.length; i += 4) {
-      LinearLayout row = design.line(false);
-      row.setGravity(Gravity.CENTER);
-      for (int k = i; k < Math.min(EMOJI.length, i + 4); k++) {
-        String e = EMOJI[k];
-        TextView cell = new TextView(this);
-        cell.setText(e);
-        Ui.size(cell, 26);
-        cell.setGravity(Gravity.CENTER);
-        cell.setContentDescription(e);
-        cell.setOnClickListener(v -> compose(reply, edit, draft + e));
-        row.addView(cell, new LinearLayout.LayoutParams(dp(48), dp(46)));
-      }
-      add(row);
-    }
+    LinearLayout selector = design.line(false);
+    selector.setGravity(Gravity.CENTER);
+    ImageButton prev = design.icon(R.drawable.back, "Previous set", 30, 0xff2c2c31, null);
+    ringed(prev);
+    ImageButton next = design.icon(R.drawable.back, "Next set", 30, 0xff2c2c31, null);
+    ringed(next);
+    next.setRotation(180);
+    TextView current = new TextView(this);
+    Ui.size(current, 13);
+    current.setTextColor(Color.WHITE);
+    current.setSingleLine(true);
+    current.setEllipsize(TextUtils.TruncateAt.END);
+    current.setGravity(Gravity.CENTER);
+    GradientDrawable pill = new GradientDrawable();
+    pill.setColor(0xff189af7);
+    pill.setCornerRadius(dp(18));
+    current.setBackground(pill);
+    selector.addView(prev, dp(30), dp(30));
+    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(34), 1);
+    cl.setMargins(dp(5), 0, dp(5), 0);
+    selector.addView(current, cl);
+    selector.addView(next, dp(30), dp(30));
+    add(selector);
+    int gridStart = list.getChildCount();
+    int[] state = {0, 0}; // selected set, load generation
+    List<String> names = new ArrayList<>();
+    List<String> setIds = new ArrayList<>();
+    names.add("Emoji");
+    setIds.add("");
+    Runnable[] show = new Runnable[1];
+    show[0] =
+        () -> {
+          int mine = ++state[1];
+          current.setText(names.get(state[0]));
+          list.removeViews(gridStart, list.getChildCount() - gridStart);
+          if (state[0] == 0) {
+            for (int i = 0; i < EMOJI.length; i += 4) {
+              LinearLayout row = design.line(false);
+              row.setGravity(Gravity.CENTER);
+              for (int k = i; k < Math.min(EMOJI.length, i + 4); k++) {
+                String e = EMOJI[k];
+                TextView cell = new TextView(this);
+                cell.setText(e);
+                Ui.size(cell, 26);
+                cell.setGravity(Gravity.CENTER);
+                cell.setContentDescription(e);
+                cell.setOnClickListener(v -> compose(reply, edit, withEmoji(draft, e, null)));
+                row.addView(cell, new LinearLayout.LayoutParams(dp(48), dp(46)));
+              }
+              add(row);
+            }
+            return;
+          }
+          TextView status = note("Loading…");
+          call(
+              obj("getStickerSet", "set_id", setIds.get(state[0])),
+              r -> {
+                if (mine != state[1]) return;
+                JSONArray items = r.optJSONArray("stickers");
+                status.setVisibility(View.GONE);
+                if (items == null || items.length() == 0) {
+                  note("This pack is empty");
+                  return;
+                }
+                note("Custom emoji need Telegram Premium to send");
+                int cell = dp(48);
+                LinearLayout row = null;
+                for (int i = 0; i < items.length() && i < 120; i++) {
+                  if (i % 4 == 0) {
+                    row = design.line(false);
+                    row.setGravity(Gravity.CENTER);
+                    add(row);
+                  }
+                  JSONObject s = items.optJSONObject(i);
+                  String id = child(s, "full_type").optString("custom_emoji_id");
+                  if (id.isEmpty()) id = s.optString("custom_emoji_id");
+                  if (id.isEmpty() || id.equals("0")) continue;
+                  String fallback = s.optString("emoji", "🙂");
+                  String useId = id;
+                  FrameLayout holder = new FrameLayout(this);
+                  holder.setContentDescription(fallback + " custom emoji");
+                  holder.setOnClickListener(v -> compose(reply, edit, withEmoji(draft, fallback, useId)));
+                  JSONObject file = child(child(s, "thumbnail"), "file");
+                  if (type(child(s, "format")).equals("stickerFormatWebp")) file = child(s, "sticker");
+                  if (file.has("id")) {
+                    ImageView art = new ImageView(this);
+                    art.setPadding(dp(4), dp(4), dp(4), dp(4));
+                    art.setClickable(false);
+                    holder.addView(art, new FrameLayout.LayoutParams(cell, cell));
+                    images.load(art, file, cell);
+                  } else {
+                    TextView t = new TextView(this);
+                    t.setText(fallback);
+                    Ui.size(t, 26);
+                    t.setGravity(Gravity.CENTER);
+                    holder.addView(t, new FrameLayout.LayoutParams(cell, cell));
+                  }
+                  row.addView(holder, new LinearLayout.LayoutParams(cell, cell));
+                }
+              });
+        };
+    prev.setOnClickListener(
+        v -> {
+          state[0] = (state[0] + names.size() - 1) % names.size();
+          show[0].run();
+        });
+    next.setOnClickListener(
+        v -> {
+          state[0] = (state[0] + 1) % names.size();
+          show[0].run();
+        });
+    show[0].run();
+    call(
+        obj("getInstalledStickerSets", "sticker_type", obj("stickerTypeCustomEmoji")),
+        r -> {
+          JSONArray packs = r.optJSONArray("sets");
+          for (int i = 0; packs != null && i < packs.length(); i++) {
+            JSONObject pack = packs.optJSONObject(i);
+            names.add(pack.optString("title"));
+            setIds.add(pack.optString("id"));
+          }
+        });
   }
 
   /** A round button sitting on the bottom band's orbit, so the circle follows the bezel. */

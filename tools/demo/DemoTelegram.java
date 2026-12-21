@@ -119,7 +119,7 @@ final class Telegram {
     for (int i = 0; i < count; i++)
       all.put(obj("sticker", "id", 900 + offset + i, "emoji", emoji[i % emoji.length], "width", 512, "height", 512,
           "format", obj("stickerFormatTgs"), "thumbnail", obj("thumbnail", "file", local("a" + (i % 4 + 1) + ".jpg")),
-          "sticker", obj("file", "id", 5000 + offset + i)));
+          "sticker", obj("file", "id", 5000 + offset + i), "full_type", obj("stickerFullTypeCustomEmoji", "custom_emoji_id", String.valueOf(7700000000000L + offset + i))));
     return obj("stickers", "stickers", all);
   }
 
