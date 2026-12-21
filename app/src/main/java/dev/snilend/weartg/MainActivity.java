@@ -1570,8 +1570,9 @@ public final class MainActivity extends WatchActivity {
           replyId = 0;
           latest();
         });
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(150), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        cp.bottomMargin = dp((int) (ArcPanel.GAP + ArcPanel.THICK + 4));
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(130), -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        // Above the side buttons, so the card never covers them.
+        cp.bottomMargin = dp(66);
         root.addView(card, cp);
         writeParts.add(card);
       }
@@ -1616,7 +1617,7 @@ public final class MainActivity extends WatchActivity {
           if (live) markSeen(chat, unseen);
           if (live) {
             LinearLayout composer = design.line(false);
-            composer.setMinimumHeight(dp(replyId == 0 ? 58 : 96));
+            composer.setMinimumHeight(dp(replyId == 0 ? 58 : 124));
             composer.setTag("keep");
             add(composer);
             composerView = composer;
@@ -2505,11 +2506,40 @@ public final class MainActivity extends WatchActivity {
     FrameLayout root = band(title, chatFace(), 0, null, null, true, false);
     float edge = ArcPanel.BOTTOM_HALF + 20;
     if (edit == null) {
-      orbitButton(root, R.drawable.sticker, "Stickers", 0xff2c2c31, -edge, 28, () -> stickers(reply));
+      orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 28, () -> emojis(reply, edit, field.getText().toString()));
       orbitButton(root, R.drawable.mic, "Voice note", 0xff2c2c31, edge, 28, () -> voice(reply));
     }
     orbitButton(
         root, edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, 0, 34, go);
+  }
+
+  private static final String[] EMOJI = {
+    "😀","😁","😂","🤣","😊","😍","😘","😎","🤔","😐","😴","😢",
+    "😭","😡","🥳","🤯","😱","🙄","😉","🙃","🤗","😇","🥰","😋",
+    "👍","👎","👏","🙏","💪","👌","✌","🤝","👋","🤞","🫡","🙌",
+    "❤","💔","🔥","⭐","✨","🎉","💯","✅","❌","⚡","☀","🌙",
+    "🍕","🍔","☕","🍺","🎂","🎁","🚗","✈","🏠","📱","💻","🎵"
+  };
+
+  /** Emoji grid for the message field: tapping one returns to the editor with it appended. */
+  private void emojis(long reply, JSONObject edit, String draft) {
+    screen("Emoji", () -> compose(reply, edit, draft));
+    list.setPadding(dp(10), dp(46), dp(10), dp(40));
+    for (int i = 0; i < EMOJI.length; i += 4) {
+      LinearLayout row = design.line(false);
+      row.setGravity(Gravity.CENTER);
+      for (int k = i; k < Math.min(EMOJI.length, i + 4); k++) {
+        String e = EMOJI[k];
+        TextView cell = new TextView(this);
+        cell.setText(e);
+        Ui.size(cell, 26);
+        cell.setGravity(Gravity.CENTER);
+        cell.setContentDescription(e);
+        cell.setOnClickListener(v -> compose(reply, edit, draft + e));
+        row.addView(cell, new LinearLayout.LayoutParams(dp(48), dp(46)));
+      }
+      add(row);
+    }
   }
 
   /** A round button sitting on the bottom band's orbit, so the circle follows the bezel. */
