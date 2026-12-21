@@ -684,9 +684,11 @@ public final class MainActivity extends WatchActivity {
     }
     if (kind.equals("updateMessageSendSucceeded")) {
       JSONObject body = child(child(event, "message"), "content");
-      if (type(body).equals("messageDocument")) {
+      String sentType = type(body);
+      String sentKey = sentType.equals("messageDocument") ? "document" : sentType.equals("messageVideo") ? "video" : sentType.equals("messageAudio") ? "audio" : "";
+      if (!sentKey.isEmpty()) {
         java.io.File sent =
-            new java.io.File(child(child(child(body, "document"), "document"), "local").optString("path"));
+            new java.io.File(child(child(child(body, sentKey), sentKey), "local").optString("path"));
         java.io.File parent = sent.getParentFile();
         if (parent != null && parent.equals(new java.io.File(getCacheDir(), "attach"))) sent.delete();
       }
@@ -1847,6 +1849,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void mediaList(String heading, android.net.Uri collection) {
+    String kind = heading.equals("Photos") ? "photo" : heading.equals("Videos") ? "video" : "audio";
     screen(heading, this::fileBrowser);
     TextView status = note("Loading…");
     new Thread(
@@ -1912,7 +1915,7 @@ public final class MainActivity extends WatchActivity {
                       lp.leftMargin = dp(10);
                       row.addView(label, lp);
                       android.net.Uri uri = (android.net.Uri) f[0];
-                      row.setOnClickListener(v -> sendUri(uri));
+                      row.setOnClickListener(v -> sendUri(uri, kind));
                       LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
                       rp.bottomMargin = dp(4);
                       list.addView(row, rp);
@@ -1953,11 +1956,11 @@ public final class MainActivity extends WatchActivity {
     }
     for (java.io.File f : files)
       if (f.isFile())
-        Tiles.valueTile(this, list, f.getName(), sizeText(f.length()), () -> sendUri(android.net.Uri.fromFile(f)));
+        Tiles.valueTile(this, list, f.getName(), sizeText(f.length()), () -> sendUri(android.net.Uri.fromFile(f), "document"));
   }
 
   /** Copies the chosen file to the app cache and sends it as a document to the open chat. */
-  private void sendUri(android.net.Uri uri) {
+  private void sendUri(android.net.Uri uri, String kind) {
     long target = chat, reply = replyId;
     toast("Preparing file…");
     new Thread(
@@ -2002,7 +2005,7 @@ public final class MainActivity extends WatchActivity {
               ui.post(
                   () -> {
                     if (isDestroyed() || chat != target) return;
-                    send(reply, Requests.document(out.getAbsolutePath()));
+                    send(reply, Requests.media(kind, out.getAbsolutePath()));
                   });
             })
         .start();

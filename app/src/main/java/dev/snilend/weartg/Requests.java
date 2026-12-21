@@ -70,4 +70,19 @@ final class Requests {
         "disable_content_type_detection",
         false);
   }
+
+  /** A local file as the right Telegram type: photo, video, audio, or a plain document. */
+  static JSONObject media(String kind, String path) {
+    JSONObject file = obj("inputFileLocal", "path", path);
+    switch (kind) {
+      case "photo":
+        return obj("inputMessagePhoto", "photo", file, "width", 0, "height", 0);
+      case "video":
+        return obj("inputMessageVideo", "video", file, "supports_streaming", true);
+      case "audio":
+        return obj("inputMessageAudio", "audio", file);
+      default:
+        return document(path);
+    }
+  }
 }
