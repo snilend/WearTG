@@ -211,7 +211,7 @@ final class WatchPlayer extends FrameLayout {
     LayoutParams backSize = new LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.START);
     backSize.leftMargin = Math.round(backAt.x - dp(17));
     backSize.topMargin = Math.round(backAt.y - dp(17));
-    back.setRotation(band.avatarDegrees() * .45f);
+    back.setRotation(band.avatarDegrees());
     controls.addView(back, backSize);
 
     transport = new LinearLayout(activity);

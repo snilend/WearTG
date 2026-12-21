@@ -84,7 +84,7 @@ final class ArcPanel extends View {
     // The name is centred on the screen; the avatar sits just left of it.
     float side = avatar ? deg(24 + 5) : 0;
     topHalf = Math.max(10, textDeg / 2 + side + deg(2));
-    topRight = Math.max(10, textDeg / 2 + deg(8));
+    topRight = topHalf; // the band is symmetric about the vertical axis
     textFrom = -textDeg / 2;
     avatarAt = textFrom - deg(15);
     groupEnd = textDeg / 2 + deg(4);

@@ -341,6 +341,17 @@ public final class WatchScroll extends ScrollView {
         mate.setScaleY(sc);
         mate.setTranslationY(shift);
       }
+      // A module that cannot fit the screen even at its smallest scale has left the visible area:
+      // hide it instead of drawing a phantom stacked beside the last visible module.
+      boolean gone = !fits(mx, my + shift, w * sc, h * sc, cx, cy, edge + 6 * density);
+      if (gone) {
+        v.setAlpha(0);
+        if (mate != null) mate.setAlpha(0);
+        hidden.add(v);
+      } else if (hidden.remove(v)) {
+        v.setAlpha(1);
+        if (mate != null) mate.setAlpha(1);
+      }
       v.setPivotX(w * .5f);
       v.setPivotY(h * .5f);
       if (v.getScaleX() != sc) {
@@ -358,6 +369,7 @@ public final class WatchScroll extends ScrollView {
     }
   }
 
+  private final java.util.Set<View> hidden = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
   private static final float MIN_SCALE = .22f;
   private static final float CURVE_MIN = .55f;
   private float curveMin = CURVE_MIN, zoneFrac = .34f;

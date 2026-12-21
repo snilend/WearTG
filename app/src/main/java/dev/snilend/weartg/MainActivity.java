@@ -313,7 +313,7 @@ public final class MainActivity extends WatchActivity {
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.TOP | Gravity.START);
       lp.leftMargin = Math.round(at.x - dp(side) / 2f);
       lp.topMargin = Math.round(at.y - dp(side) / 2f);
-      if (plain) mark.setRotation(title.avatarDegrees() * .45f);
+      if (plain) mark.setRotation(title.avatarDegrees());
       root.addView(mark, lp);
     }
     if (action != 0) {
@@ -1011,9 +1011,10 @@ public final class MainActivity extends WatchActivity {
       list.setPadding(dp(4), dp(88), dp(4), dp(24));
       if (design != null) homeChrome(search, folderStrip(reload));
     } else {
-      LinearLayout topBar = design.top(heading, false, this::onBackPressed, search);
-      topBar.setTag("keep");
-      add(topBar);
+      list.setPadding(dp(9), dp(46), dp(9), dp(30));
+      if (design != null)
+        setContentView(band(heading, backMark(), 0, null, null, true, true));
+
     }
     TextView status = note("Loading…");
     JSONObject request =

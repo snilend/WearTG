@@ -54,7 +54,7 @@ final class WatchPhoto extends FrameLayout {
     status.setGravity(Gravity.CENTER);
     addView(
         status,
-        new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        new LayoutParams(dp(170), LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
     spinner = new ProgressBar(activity);
     spinner.setIndeterminateTintList(ColorStateList.valueOf(SKY));
@@ -67,7 +67,7 @@ final class WatchPhoto extends FrameLayout {
     message.setGravity(Gravity.CENTER);
     message.setPadding(dp(8), dp(8), dp(8), dp(8));
     message.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-    status.addView(message);
+    status.addView(message, new LinearLayout.LayoutParams(-1, -2));
 
     retry = new TextView(activity);
     retry.setText("Retry");
