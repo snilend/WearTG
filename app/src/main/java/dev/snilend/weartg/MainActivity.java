@@ -2360,7 +2360,7 @@ public final class MainActivity extends WatchActivity {
     String state = type(child(m, "sending_state"));
     String time =
         design.time(m.optLong("date"))
-            + (state.endsWith("Failed") ? " · failed" : state.isEmpty() ? "" : " · sending");
+            + (state.endsWith("Failed") || state.isEmpty() ? "" : " · sending");
     LinearLayout wrap = design.line(false);
     wrap.setGravity((out ? Gravity.END : Gravity.START) | Gravity.BOTTOM);
     boolean bare = type(content).equals("messageSticker");
@@ -2502,6 +2502,17 @@ public final class MainActivity extends WatchActivity {
         reactionPills(
             m, out, media == null || media.kind == MediaItem.Kind.AUDIO ? 3 : media.kind == MediaItem.Kind.ROUND ? 1 : 2);
     TextView clock = design.text(time, 9, out ? 0xffd5ecff : ChatUI.GRAY, false);
+    if (state.endsWith("Failed")) {
+      // Hold the message to send it again.
+      android.text.SpannableString mark = new android.text.SpannableString(time + "  ❗");
+      mark.setSpan(
+          new android.text.style.ForegroundColorSpan(RED),
+          time.length(),
+          mark.length(),
+          android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      clock.setText(mark);
+      clock.setContentDescription(time + ", not sent");
+    }
     if (out && state.isEmpty()) {
       clocks.put(m.optLong("id"), clock);
       tick(m.optLong("id"), clock, time);
@@ -3182,6 +3193,16 @@ public final class MainActivity extends WatchActivity {
     MediaItem media = MediaItem.from(m);
     if (media != null)
       iconTile(R.drawable.play_media, 0xff2b95e9, (media.spoiler ? "Reveal " : "Open ") + media.label, SKY, INK, () -> showMedia(media));
+    if (type(child(m, "sending_state")).endsWith("Failed"))
+      iconTile(
+          R.drawable.refresh,
+          0xff34c38f,
+          "Retry",
+          SKY,
+          INK,
+          () ->
+              submit(
+                  obj("resendMessages", "chat_id", chat, "message_ids", new JSONArray().put(id))));
     call(
         obj("getMessageProperties", "chat_id", chat, "message_id", id),
         p -> {
