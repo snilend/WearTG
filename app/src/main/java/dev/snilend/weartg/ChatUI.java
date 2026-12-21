@@ -239,6 +239,16 @@ final class ChatUI {
     b.setBackground(bg);
   }
 
+  /** Bubble around a round video: a circle concentric with the video, same colour as other bubbles. */
+  void roundBubble(LinearLayout b, boolean out) {
+    int pad = 3;
+    b.setPadding(d(pad), d(pad), d(pad), d(pad));
+    b.setGravity(Gravity.CENTER);
+    GradientDrawable bg = shape(out ? 0xff086aca : 0xff222226, 80);
+    bg.setShape(GradientDrawable.OVAL);
+    b.setBackground(bg);
+  }
+
   /** Rounded mask for media inside a media bubble: each corner is the bubble's minus the padding. */
   GradientDrawable mediaMask(int color, boolean out) {
     float r = d(9), s = d(1);

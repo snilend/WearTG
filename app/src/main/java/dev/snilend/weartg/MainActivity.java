@@ -1858,6 +1858,8 @@ public final class MainActivity extends WatchActivity {
     if (bare) {
       bubble.setBackground(null);
       bubble.setPadding(0, 0, 0, 0);
+    } else if (media != null && media.kind == MediaItem.Kind.ROUND) {
+      design.roundBubble(bubble, out);
     } else if (media != null && media.kind != MediaItem.Kind.AUDIO) {
       design.mediaBubble(bubble, out);
     }
@@ -1990,7 +1992,12 @@ public final class MainActivity extends WatchActivity {
           react(m);
           return true;
         });
-    int width = media != null && media.kind != MediaItem.Kind.AUDIO ? dp(out ? 164 : 156) : ViewGroup.LayoutParams.WRAP_CONTENT;
+    int width =
+        media != null && media.kind == MediaItem.Kind.ROUND
+            ? dp(98)
+            : media != null && media.kind != MediaItem.Kind.AUDIO
+                ? dp(out ? 164 : 156)
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
     wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
     WatchScroll.module(wrap, bubble);
     rows.put(m.optLong("id"), wrap);
