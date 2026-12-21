@@ -3,26 +3,30 @@ package dev.snilend.weartg;
 import static dev.snilend.weartg.Telegram.*;
 
 import android.app.*;
-import android.app.job.*;
 import android.content.*;
 import android.os.*;
 import java.util.function.Consumer;
 import org.json.*;
 
 /**
- * Looks for new incoming messages every few minutes and notifies about them without their text.
- * Nothing stays running between checks: there is no ongoing notification and no chat monitoring.
+ * Looks for new incoming messages every 30 seconds, and as soon as TDLib reports one, then notifies
+ * about them without their text. A check that often needs a foreground service: Android defers
+ * scheduled jobs for minutes.
  */
-public final class NotifyService extends JobService {
+public final class NotifyService extends Service {
   static final String CHANNEL = "messages",
+      QUIET = "listening",
       REPLY = "dev.snilend.weartg.REPLY",
       READ = "dev.snilend.weartg.READ";
-  private static final int JOB = 5001;
-  private static final long INTERVAL = 5 * 60_000L;
+  private static final int ONGOING = 4001;
+  private static final long INTERVAL = 30_000L;
   private static final int CHATS = 40;
 
   private final Handler ui = new Handler(Looper.getMainLooper());
-  private boolean stopped;
+  private final Consumer<JSONObject> observer = this::event;
+  private final Runnable tick = this::tick;
+  private Telegram td;
+  private boolean checking, destroyed;
 
   static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("notify", MODE_PRIVATE);
@@ -39,46 +43,83 @@ public final class NotifyService extends JobService {
   }
 
   static void sync(Context c) {
-    JobScheduler jobs = c.getSystemService(JobScheduler.class);
-    if (!enabled(c)) jobs.cancel(JOB);
-    else if (jobs.getPendingJob(JOB) == null) schedule(c);
-  }
-
-  private static void schedule(Context c) {
-    c.getSystemService(JobScheduler.class)
-        .schedule(
-            new JobInfo.Builder(JOB, new ComponentName(c, NotifyService.class))
-                .setPersisted(true)
-                .setMinimumLatency(INTERVAL)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .build());
+    Intent i = new Intent(c, NotifyService.class);
+    try {
+      if (enabled(c)) c.startForegroundService(i);
+      else c.stopService(i);
+    } catch (RuntimeException ignored) {
+      /* Background start can be refused; the next app launch retries. */
+    }
   }
 
   @Override
-  public boolean onStartJob(JobParameters params) {
-    stopped = false;
+  public IBinder onBind(Intent intent) {
+    return null;
+  }
+
+  @Override
+  public void onCreate() {
+    super.onCreate();
+    NotificationManager nm = getSystemService(NotificationManager.class);
+    nm.createNotificationChannel(
+        new NotificationChannel(QUIET, "Background check", NotificationManager.IMPORTANCE_MIN));
+    Notification ongoing =
+        new Notification.Builder(this, QUIET)
+            .setSmallIcon(R.drawable.watch)
+            .setContentTitle("WearTG")
+            .setContentText("Checking for messages")
+            .setOngoing(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+            .build();
+    if (Build.VERSION.SDK_INT >= 34)
+      startForeground(
+          ONGOING, ongoing, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+    else startForeground(ONGOING, ongoing);
+    try {
+      td = Telegram.instance();
+      td.observer = observer;
+    } catch (LinkageError e) {
+      stopSelf();
+    }
+  }
+
+  @Override
+  public int onStartCommand(Intent intent, int flags, int startId) {
+    ui.removeCallbacks(tick);
+    if (td != null) tick();
+    return START_STICKY;
+  }
+
+  @Override
+  public void onDestroy() {
+    destroyed = true;
+    if (td != null && td.observer == observer) td.observer = null;
+    ui.removeCallbacksAndMessages(null);
+    super.onDestroy();
+  }
+
+  /** A sleeping watch pauses the timer, but data from the server still wakes it up. */
+  private void event(JSONObject e) {
+    if (type(e).equals("updateNewMessage") && !child(e, "message").optBoolean("is_outgoing")) {
+      ui.removeCallbacks(tick);
+      ui.postDelayed(tick, 1000);
+    }
+  }
+
+  private void tick() {
+    ui.removeCallbacks(tick);
+    ui.postDelayed(tick, INTERVAL);
+    if (checking) return;
+    checking = true;
     whenReady(
         this,
-        45_000,
-        td -> {
-          if (td == null || stopped) done(params);
-          else check(this, td, () -> done(params));
+        20_000,
+        ready -> {
+          if (ready == null || destroyed) checking = false;
+          else check(this, ready, () -> checking = false);
         });
-    return true;
-  }
-
-  @Override
-  public boolean onStopJob(JobParameters params) {
-    stopped = true;
-    ui.removeCallbacksAndMessages(null);
-    return true;
-  }
-
-  private void done(JobParameters params) {
-    if (stopped) return;
-    stopped = true;
-    jobFinished(params, false);
-    if (enabled(this)) schedule(this);
   }
 
   /**
@@ -156,7 +197,7 @@ public final class NotifyService extends JobService {
     long id = chat.optLong("id");
     NotificationManager nm = context.getSystemService(NotificationManager.class);
     if (chat.optInt("unread_count") == 0) {
-      nm.cancel(Long.hashCode(id)); // read elsewhere
+      if (prefs(context).contains("chat" + id)) nm.cancel(Long.hashCode(id)); // read elsewhere
       done.run();
       return;
     }

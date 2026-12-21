@@ -17,7 +17,7 @@ WearTG is an unofficial, standalone Telegram client for Wear OS 3 and newer (And
 - Use chat options for message search, pinned messages, pinning chats, muting or unmuting, and deleting or leaving a chat.
 - Swipe the tabs at the top of the chat list: the gold Archive tab comes first, then All chats and your Telegram folders. Polls show as a Poll label; open them on the phone.
 - Location messages show a map preview; tap it for coordinates.
-- **Menu → Notifications** (off by default) checks for new incoming messages about every five minutes and shows a notification with the chat name and a Reply action, without the message text. Nothing stays running between checks; Wear OS may delay a check to save battery.
+- **Menu → Notifications** (off by default) checks for new incoming messages every 30 seconds and shows a notification with the chat name and a Reply action, without the message text. A watch has no push service, so this keeps WearTG running in the background with an ongoing notification and uses more battery.
 
 ## Self-updates
 

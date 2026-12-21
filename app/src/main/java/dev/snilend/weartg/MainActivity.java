@@ -1451,7 +1451,7 @@ public final class MainActivity extends WatchActivity {
                 "Sign out",
                 () -> call(obj("logOut"), r -> {}),
                 this::menu));
-    menuNote = note("New messages are checked about every 5 minutes. Their text is hidden.");
+    menuNote = note("Checks every 30 s in the background and uses more battery. Message text is hidden.");
     menuNote.setVisibility(on ? View.VISIBLE : View.GONE);
     note("Unofficial Telegram client");
   }
