@@ -2005,7 +2005,10 @@ public final class MainActivity extends WatchActivity {
               ui.post(
                   () -> {
                     if (isDestroyed() || chat != target) return;
-                    send(reply, Requests.media(kind, out.getAbsolutePath()));
+                    JSONObject typed = Requests.media(kind, out.getAbsolutePath());
+                    send(reply, typed);
+                    if (!kind.equals("document"))
+                      fallback = Requests.send(chat, reply, Requests.document(out.getAbsolutePath()));
                   });
             })
         .start();
@@ -2805,7 +2808,27 @@ public final class MainActivity extends WatchActivity {
     String why = r.optString("message");
     if (why.matches("[A-Z_0-9]{2,45}"))
       return "Not sent: " + why.replace('_', ' ').toLowerCase(Locale.ROOT);
-    return "Check chat before retrying • " + r.optInt("code");
+    String text = why.length() > 70 ? why.substring(0, 70) : why;
+    return text.isEmpty()
+        ? "Check chat before retrying • " + r.optInt("code")
+        : text + " • " + r.optInt("code");
+  }
+
+  /** Typed media that the server rejects is retried once as a plain document. */
+  private JSONObject fallback;
+
+  private void failed(JSONObject r) {
+    JSONObject retry = fallback;
+    fallback = null;
+    if (retry != null) {
+      td.send(
+          retry,
+          again -> {
+            if (!isDestroyed() && type(again).equals("error")) toast(sendError(again));
+          });
+      return;
+    }
+    toast(sendError(r));
   }
 
   private void submit(JSONObject request, boolean sending) {
@@ -2821,7 +2844,7 @@ public final class MainActivity extends WatchActivity {
       td.send(
           request,
           r -> {
-            if (!isDestroyed() && type(r).equals("error")) toast(sendError(r));
+            if (!isDestroyed() && type(r).equals("error")) failed(r);
           });
       return;
     }
@@ -2839,7 +2862,7 @@ public final class MainActivity extends WatchActivity {
           if (token != page || isDestroyed()) return;
           setContentView(contentOf(scroll));
           current.setVisibility(View.VISIBLE);
-          if (type(r).equals("error")) toast(sendError(r));
+          if (type(r).equals("error")) failed(r);
           else if (sending && threadBelow() && !hadReply) historyStack.pop().restore();
           else latest();
         });
