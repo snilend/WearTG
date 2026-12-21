@@ -503,6 +503,15 @@ public final class MainActivity extends WatchActivity {
     return tile(s, Color.WHITE, PANEL, action);
   }
 
+  /** A menu row with a round coloured icon badge, like the settings rows. */
+  private TextView iconTile(int icon, int color, String s, int ink, int bg, Runnable action) {
+    TextView t = tile(s, ink, bg, action);
+    t.setGravity(Gravity.CENTER_VERTICAL);
+    t.setCompoundDrawablePadding(dp(10));
+    t.setCompoundDrawables(Tiles.badge(this, icon, color), null, null, null);
+    return t;
+  }
+
   private void primary(String s, Runnable action) {
     tile(s, SKY, INK, action);
   }
@@ -1872,8 +1881,8 @@ public final class MainActivity extends WatchActivity {
 
   private void attachments() {
     screen("Message", this::latest);
-    primary("Stickers", () -> stickers(replyId));
-    button("File", this::pickFile);
+    iconTile(R.drawable.sticker, 0xfff0932b, "Stickers", Color.WHITE, PANEL, () -> stickers(replyId));
+    iconTile(R.drawable.file, 0xff2b95e9, "File", Color.WHITE, PANEL, this::pickFile);
   }
 
   /** Pinned messages drawn like the conversation; tapping one jumps to it in the history. */
@@ -2503,24 +2512,24 @@ public final class MainActivity extends WatchActivity {
     if (type(content).equals("messagePoll")) note("Open this poll on your phone");
     MediaItem media = MediaItem.from(m);
     if (media != null)
-      primary((media.spoiler ? "Reveal " : "Open ") + media.label, () -> showMedia(media));
+      iconTile(R.drawable.play_media, 0xff2b95e9, (media.spoiler ? "Reveal " : "Open ") + media.label, SKY, INK, () -> showMedia(media));
     call(
         obj("getMessageProperties", "chat_id", chat, "message_id", id),
         p -> {
           if (popup != mine) return;
           if (p.optBoolean("can_be_replied"))
-            button(
-                "Reply",
+            iconTile(
+                R.drawable.reply, 0xff2b95e9, "Reply", Color.WHITE, PANEL,
                 () -> {
                   replyId = id;
                   replyPreview = describe(m);
                   latest();
                 });
           if (p.optBoolean("can_be_edited") && type(content).equals("messageText"))
-            button("Edit", () -> compose(0, m, describe(m)));
+            iconTile(R.drawable.write, 0xfff0932b, "Edit", Color.WHITE, PANEL, () -> compose(0, m, describe(m)));
           if (p.optBoolean("can_be_forwarded"))
-            button(
-                "Forward",
+            iconTile(
+                R.drawable.forward, 0xff34c38f, "Forward", Color.WHITE, PANEL,
                 () -> {
                   source = chat;
                   chats(
@@ -2545,8 +2554,8 @@ public final class MainActivity extends WatchActivity {
           if (p.optBoolean("can_be_pinned")) {
             boolean pinned = m.optBoolean("is_pinned");
             String action = pinned ? "Unpin message" : "Pin message";
-            button(
-                action,
+            iconTile(
+                R.drawable.pin, 0xff9b6cf0, action, Color.WHITE, PANEL,
                 () ->
                     confirm(
                         action + " in " + title + "?",
@@ -2570,7 +2579,9 @@ public final class MainActivity extends WatchActivity {
 
   private void deleteChoice(long id, boolean all) {
     String label = "Delete";
-    tile(
+    iconTile(
+        R.drawable.trash,
+        0xffe5484d,
         label,
         RED,
         0xff361e27,

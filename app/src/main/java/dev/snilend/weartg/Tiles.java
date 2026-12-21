@@ -100,7 +100,7 @@ final class Tiles {
 
   /** Round coloured badge with a white icon, the leading mark of a settings row. */
   static Drawable badge(Context c, int icon, int color) {
-    int size = Ui.px(c, 30);
+    int size = Ui.px(c, compact ? 24 : 30);
     GradientDrawable disc = new GradientDrawable();
     disc.setShape(GradientDrawable.OVAL);
     disc.setColor(color);
@@ -108,7 +108,7 @@ final class Tiles {
     Drawable mark = c.getDrawable(icon).mutate();
     mark.setTint(Color.WHITE);
     LayerDrawable look = new LayerDrawable(new Drawable[] {disc, mark});
-    int pad = Ui.px(c, 6);
+    int pad = Ui.px(c, compact ? 5 : 6);
     look.setLayerInset(1, pad, pad, pad, pad);
     look.setBounds(0, 0, size, size);
     return look;
