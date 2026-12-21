@@ -369,10 +369,6 @@ public final class MainActivity extends WatchActivity {
         new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xf5000000, 0xe6000000, 0x00000000}));
     root.addView(fade, new FrameLayout.LayoutParams(-1, dp(98), Gravity.TOP));
-    FrameLayout.LayoutParams stripAt = new FrameLayout.LayoutParams(-1, dp(32), Gravity.TOP);
-    stripAt.topMargin = dp(52);
-    stripAt.leftMargin = stripAt.rightMargin = dp(34);
-    root.addView(strip, stripAt);
     root.addView(new ArcClock(this), new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
     ImageButton menuButton = design.icon(R.drawable.more, "Menu", 30, 0xff3a3a40, this::menu);
     ringed(menuButton);
@@ -1008,8 +1004,16 @@ public final class MainActivity extends WatchActivity {
     String heading =
         forward != null ? "Forward" : archive ? "Archive" : query.isEmpty() ? "Chats" : query;
     if (parent == null) {
-      list.setPadding(dp(4), dp(88), dp(4), dp(24));
-      if (design != null) homeChrome(search, folderStrip(reload));
+      list.setPadding(dp(4), dp(60), dp(4), dp(24));
+      if (design != null) {
+        homeChrome(search, null);
+        // The folders are the first item of the list, right above the first chat.
+        View strip = folderStrip(reload);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(32));
+        sp.leftMargin = sp.rightMargin = dp(14);
+        sp.bottomMargin = dp(6);
+        list.addView(strip, sp);
+      }
     } else {
       list.setPadding(dp(9), dp(46), dp(9), dp(30));
       if (design != null)
@@ -1149,10 +1153,10 @@ public final class MainActivity extends WatchActivity {
         };
     LinearLayout bar = design.line(false);
     bar.setGravity(Gravity.CENTER);
-    // The selected folder in the middle, a neighbour on each side (the archive has none before it).
-    for (int slot = -1; slot <= 1; slot++) {
-      int index = current + slot;
-      if (index < 0 || index >= ids.size()) continue;
+    // Three folders are always shown; the window slides only at the ends of the list.
+    int first = Math.max(0, Math.min(current - 1, ids.size() - 3));
+    for (int index = first; index < Math.min(ids.size(), first + 3); index++) {
+      int slot = index - current;
       boolean selected = slot == 0;
       boolean gold = ids.get(index) == -1;
       TextView chip = new TextView(this);
@@ -1162,7 +1166,7 @@ public final class MainActivity extends WatchActivity {
       chip.setSingleLine(true);
       chip.setEllipsize(TextUtils.TruncateAt.END);
       chip.setGravity(Gravity.CENTER);
-      chip.setPadding(dp(8), 0, dp(8), 0);
+      chip.setPadding(dp(6), 0, dp(6), 0);
       chip.setTextColor(
           selected ? (gold ? 0xff241a00 : Color.WHITE) : gold ? 0xffffc857 : 0xffb5b5bd);
       GradientDrawable pill = new GradientDrawable();
@@ -1175,7 +1179,7 @@ public final class MainActivity extends WatchActivity {
         chip.setOnClickListener(v -> go.accept(step));
       }
       LinearLayout.LayoutParams lp =
-          new LinearLayout.LayoutParams(0, dp(selected ? 30 : 26), selected ? 2.2f : 1f);
+          new LinearLayout.LayoutParams(0, dp(selected ? 30 : 26), selected ? 1.5f : 1f);
       lp.leftMargin = lp.rightMargin = dp(2);
       bar.addView(chip, lp);
     }
