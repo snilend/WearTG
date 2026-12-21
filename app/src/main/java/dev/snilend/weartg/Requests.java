@@ -62,13 +62,18 @@ final class Requests {
             ""));
   }
 
+  // TDLib wraps every media file in its own input object; a bare InputFile there is rejected with
+  // "InputFile is not specified".
   static JSONObject document(String path) {
     return obj(
         "inputMessageDocument",
         "document",
-        obj("inputFileLocal", "path", path),
-        "disable_content_type_detection",
-        false);
+        obj(
+            "inputDocument",
+            "document",
+            obj("inputFileLocal", "path", path),
+            "disable_content_type_detection",
+            false));
   }
 
   /** A local file as the right Telegram type: photo, video, audio, or a plain document. */
@@ -76,11 +81,17 @@ final class Requests {
     JSONObject file = obj("inputFileLocal", "path", path);
     switch (kind) {
       case "photo":
-        return obj("inputMessagePhoto", "photo", file, "width", 0, "height", 0);
+        return obj(
+            "inputMessagePhoto",
+            "photo",
+            obj("inputPhoto", "photo", file, "width", 0, "height", 0));
       case "video":
-        return obj("inputMessageVideo", "video", file, "supports_streaming", true);
+        return obj(
+            "inputMessageVideo",
+            "video",
+            obj("inputVideo", "video", file, "supports_streaming", true));
       case "audio":
-        return obj("inputMessageAudio", "audio", file);
+        return obj("inputMessageAudio", "audio", obj("inputAudio", "audio", file));
       default:
         return document(path);
     }

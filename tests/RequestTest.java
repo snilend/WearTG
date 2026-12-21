@@ -56,6 +56,12 @@ public class RequestTest {
     assert type(child(input, "sticker")).equals("inputFileId");
     assert child(input, "sticker").getInt("id") == 761;
     assert !Requests.send(chat, 0, content).has("reply_to");
+    // Each kind of attachment is wrapped: content.photo.photo, content.video.video and so on.
+    for (String kind : new String[] {"photo", "video", "audio", "document"}) {
+      JSONObject wrapped = child(Requests.media(kind, "/a"), kind);
+      assert type(wrapped).equals("input" + Character.toUpperCase(kind.charAt(0)) + kind.substring(1));
+      assert type(child(wrapped, kind)).equals("inputFileLocal") : kind;
+    }
     JSONObject audio = Requests.voice("abc.ogg", 13);
     assert child(audio, "voice_note").getInt("duration") == 13;
     assert child(child(audio, "voice_note"), "voice_note").getString("path").equals("abc.ogg");
