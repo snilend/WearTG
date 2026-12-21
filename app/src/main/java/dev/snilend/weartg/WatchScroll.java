@@ -298,12 +298,12 @@ public final class WatchScroll extends ScrollView {
         sc = lo;
       }
       // Eased, full-strength shrink toward the top and bottom edges.
-      float zone = getHeight() * .34f;
+      float zone = getHeight() * zoneFrac;
       float away = Math.min(my, getHeight() - my);
       if (away < zone) {
         float t = Math.max(0, away / zone);
         float eased = t * t * (3 - 2 * t);
-        sc = Math.min(sc, CURVE_MIN + (1 - CURVE_MIN) * eased);
+        sc = Math.min(sc, curveMin + (1 - curveMin) * eased);
       }
       e.s = sc;
     }
@@ -360,6 +360,14 @@ public final class WatchScroll extends ScrollView {
 
   private static final float MIN_SCALE = .22f;
   private static final float CURVE_MIN = .55f;
+  private float curveMin = CURVE_MIN, zoneFrac = .34f;
+
+  /** Chats shrink their messages harder toward the top and bottom edges. */
+  void setCurve(float min, float zone) {
+    curveMin = min;
+    zoneFrac = zone;
+    requestLayout();
+  }
 
   private static boolean fitsContent(
       float mx, float my, float w, float h, float s, float towards,

@@ -302,6 +302,7 @@ public final class MainActivity extends WatchActivity {
       if (holder != null) holder.removeView(scroll);
       root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
       root.setTag("wt-root");
+      setContentView(root);
     }
     root.addView(shade(true), new FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP));
     ArcPanel title = new ArcPanel(this, true, label, avatar);
@@ -571,6 +572,37 @@ public final class MainActivity extends WatchActivity {
           return true;
         });
     return null;
+  }
+
+  /** One field with the magnifier built in; Enter or the icon runs the search. */
+  private void searchForm(Consumer<String> done, Runnable cancel) {
+    screen("Search", cancel);
+    EditText field = inputField("Search chats", "", 1, false);
+    LinearLayout row = design.line(false);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    Runnable go =
+        () -> {
+          String input = field.getText().toString();
+          if (input.trim().isEmpty()) {
+            toast("Enter a value");
+            return;
+          }
+          getSystemService(InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(), 0);
+          done.accept(input);
+        };
+    field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+    row.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
+    ImageButton lens = design.icon(R.drawable.search, "Search", 34, 0xff189af7, go);
+    GradientDrawable g = new GradientDrawable();
+    g.setShape(GradientDrawable.OVAL);
+    g.setColor(0xff189af7);
+    lens.setBackground(g);
+    lens.setPadding(dp(8), dp(8), dp(8), dp(8));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+    lp.leftMargin = dp(6);
+    row.addView(lens, lp);
+    add(row);
+    submitOnEnter(field, go);
   }
 
   private void form(
@@ -951,7 +983,7 @@ public final class MainActivity extends WatchActivity {
         };
     list.setPadding(dp(9), dp(24), dp(9), dp(30));
     Runnable search =
-        () -> form("Search", "Name", "", 1, "Search", s -> chats(s, false, 30, forward), reload);
+        () -> searchForm(s -> chats(s, false, 30, forward), reload);
     String heading =
         forward != null ? "Forward" : archive ? "Archive" : query.isEmpty() ? "Chats" : query;
     if (parent == null) {
@@ -1353,13 +1385,14 @@ public final class MainActivity extends WatchActivity {
   private void renderHistory(long before, String query) {
     boolean live = before == 0 && query.isEmpty();
     liveThread = live;
-    ArcPanel header = new ArcPanel(this, true, title);
+    ArcPanel header = new ArcPanel(this, true, title, true);
     header.click(this::options);
     header.setContentDescription("Chat profile");
     FrameLayout head = new FrameLayout(this);
     head.addView(design.avatar(title, chat, null, 24), dp(24), dp(24));
     list.setPadding(dp(8), dp(44), dp(8), 0);
     scroll.setGentle(true);
+    scroll.setCurve(.36f, .44f);
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
     FrameLayout root = new FrameLayout(this);
     holder.removeView(scroll);
@@ -1711,7 +1744,9 @@ public final class MainActivity extends WatchActivity {
     } else if (media != null && media.kind != MediaItem.Kind.AUDIO) {
       design.mediaBubble(bubble, out);
     }
-    if (!out && sender.has("user_id")) {
+    if (!out && chat > 0) {
+      // Private chat: the interlocutor is the title, no avatar or name inside the bubbles.
+    } else if (!out && sender.has("user_id")) {
       long uid = sender.optLong("user_id");
       ChatUI style = design;
       FrameLayout face = new FrameLayout(this);
@@ -1780,7 +1815,7 @@ public final class MainActivity extends WatchActivity {
     boolean inline = false;
     LinearLayout inlineRow = null;
     if (!body.isEmpty()) {
-      TextView text = design.text(body, 13, Color.WHITE, false);
+      TextView text = design.text(body, 12, Color.WHITE, false);
       text.setSingleLine(false);
       text.setMaxLines(12);
       text.setMaxWidth(dp(out ? 170 : 158));
@@ -2047,12 +2082,12 @@ public final class MainActivity extends WatchActivity {
     row.addView(l);
     row.addView(v);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-    lp.bottomMargin = dp(2);
+    lp.bottomMargin = dp(5);
     list.addView(row, at, lp);
     group.add(row);
     for (int i = 0; i < group.size(); i++) {
-      float big = dp(24), small = dp(12);
-      float top = i == 0 ? big : small, bottom = i == group.size() - 1 ? big : small;
+      float big = dp(22);
+      float top = big, bottom = big;
       GradientDrawable g = new GradientDrawable();
       g.setColor(0xff1d1d21);
       g.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
@@ -2134,27 +2169,48 @@ public final class MainActivity extends WatchActivity {
           else send(reply, text);
         };
     submitOnEnter(field, go);
-    LinearLayout bar = design.line(false);
-    bar.setGravity(Gravity.CENTER);
-    bar.setPadding(0, dp(8), 0, 0);
-    // Side buttons sit higher so the row follows the curve of the bottom edge.
+    list.setPadding(dp(14), dp(50), dp(14), dp(74));
+    FrameLayout root = band(title, chatFace(), 0, null, null, true);
+    float edge = ArcPanel.BOTTOM_HALF + 20;
     if (edit == null) {
-      ImageButton stickers = round(R.drawable.sticker, "Stickers", 0xff2a2a2e, () -> stickers(reply));
-      stickers.setTranslationY(-dp(10));
-      bar.addView(stickers, dp(46), dp(46));
-      design.gap(bar, 10);
+      orbitButton(root, R.drawable.sticker, "Stickers", 0xff2c2c31, -edge, 28, () -> stickers(reply));
+      orbitButton(root, R.drawable.mic, "Voice note", 0xff2c2c31, edge, 28, () -> voice(reply));
     }
-    bar.addView(
-        round(edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, go),
-        dp(56),
-        dp(56));
-    if (edit == null) {
-      design.gap(bar, 10);
-      ImageButton voice = round(R.drawable.mic, "Voice note", 0xff2a2a2e, () -> voice(reply));
-      voice.setTranslationY(-dp(10));
-      bar.addView(voice, dp(46), dp(46));
-    }
-    add(bar);
+    orbitButton(
+        root, edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, 0, 34, go);
+  }
+
+  /** A round button sitting on the bottom band's orbit, so the circle follows the bezel. */
+  private void orbitButton(FrameLayout root, int icon, String name, int color, float degrees, int size, Runnable run) {
+    ImageButton b = design.icon(icon, name, size, color, run);
+    GradientDrawable g = new GradientDrawable();
+    g.setShape(GradientDrawable.OVAL);
+    g.setColor(color);
+    g.setStroke(dp(2), 0xff000000);
+    b.setBackground(g);
+    b.setPadding(dp(size / 4), dp(size / 4), dp(size / 4), dp(size / 4));
+    PointF at = ArcPanel.at(this, false, degrees);
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.TOP | Gravity.START);
+    lp.leftMargin = Math.round(at.x - dp(size) / 2f);
+    lp.topMargin = Math.round(at.y - dp(size) / 2f);
+    root.addView(b, lp);
+  }
+
+  /** The open chat's avatar, filled in with its photo once known. */
+  private FrameLayout chatFace() {
+    FrameLayout face = new FrameLayout(this);
+    face.addView(design.avatar(title, chat, null, 24), dp(24), dp(24));
+    long target = chat;
+    ChatUI style = design;
+    String name = title;
+    td.send(
+        obj("getChat", "chat_id", target),
+        info -> {
+          if (isDestroyed() || !ready || style != design) return;
+          face.removeAllViews();
+          face.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), dp(24), dp(24));
+        });
+    return face;
   }
 
   private void send(long reply, JSONObject content) {
@@ -2283,69 +2339,42 @@ public final class MainActivity extends WatchActivity {
   /** Sticker picker: a tab strip (recent, favorites, packs) above a tap-to-send grid. */
   private void stickers(long reply) {
     screen("Stickers", this::latest);
-    HorizontalScrollView strip = new HorizontalScrollView(this);
-    strip.setHorizontalScrollBarEnabled(false);
-    LinearLayout tabs = new LinearLayout(this);
-    tabs.setOrientation(LinearLayout.HORIZONTAL);
-    strip.addView(tabs);
-    add(strip);
-    LinearLayout grid = new LinearLayout(this);
-    grid.setOrientation(LinearLayout.VERTICAL);
-    add(grid);
-    int[] generation = {0};
-    List<TextView> chips = new ArrayList<>();
-    stickerTab(
-        reply, tabs, grid, chips, generation, "Recent",
-        obj("getRecentStickers", "is_attached", false), true);
-    stickerTab(
-        reply, tabs, grid, chips, generation, "Favorites", obj("getFavoriteStickers"), false);
-    call(
-        obj("getInstalledStickerSets", "sticker_type", obj("stickerTypeRegular")),
-        r -> {
-          JSONArray packs = r.optJSONArray("sets");
-          for (int i = 0; packs != null && i < packs.length(); i++) {
-            JSONObject pack = packs.optJSONObject(i);
-            stickerTab(
-                reply, tabs, grid, chips, generation, pack.optString("title"),
-                obj("getStickerSet", "set_id", pack.optString("id")), false);
-          }
-        });
-  }
-
-  private void stickerTab(
-      long reply,
-      LinearLayout tabs,
-      LinearLayout grid,
-      List<TextView> chips,
-      int[] generation,
-      String name,
-      JSONObject request,
-      boolean first) {
-    TextView chip = new TextView(this);
-    chip.setText(name);
-    Ui.size(chip, 13);
-    chip.setSingleLine(true);
-    chip.setMaxWidth(dp(120));
-    chip.setEllipsize(TextUtils.TruncateAt.END);
-    chip.setGravity(Gravity.CENTER);
-    chip.setPadding(dp(12), 0, dp(12), 0);
-    chip.setFilterTouchesWhenObscured(true);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
-    lp.rightMargin = dp(6);
-    tabs.addView(chip, lp);
-    chips.add(chip);
-    Runnable select =
+    list.setPadding(dp(14), dp(46), dp(14), dp(40));
+    // Pack selector like the folder selector: previous / current / next in one rounded row.
+    LinearLayout selector = design.line(false);
+    selector.setGravity(Gravity.CENTER);
+    ImageButton prev = design.icon(R.drawable.back, "Previous pack", 30, 0xff2c2c31, null);
+    ringed(prev);
+    ImageButton next = design.icon(R.drawable.back, "Next pack", 30, 0xff2c2c31, null);
+    ringed(next);
+    next.setRotation(180);
+    TextView current = new TextView(this);
+    Ui.size(current, 13);
+    current.setTextColor(Color.WHITE);
+    current.setSingleLine(true);
+    current.setEllipsize(TextUtils.TruncateAt.END);
+    current.setGravity(Gravity.CENTER);
+    GradientDrawable pill = new GradientDrawable();
+    pill.setColor(0xff189af7);
+    pill.setCornerRadius(dp(18));
+    current.setBackground(pill);
+    selector.addView(prev, dp(30), dp(30));
+    selector.addView(current, new LinearLayout.LayoutParams(0, dp(34), 1));
+    selector.addView(next, dp(30), dp(30));
+    ((LinearLayout.LayoutParams) current.getLayoutParams()).setMargins(dp(5), 0, dp(5), 0);
+    add(selector);
+    LinearLayout grid = list; // rows are separate modules so each scales on its own
+    int gridStart = list.getChildCount();
+    int[] generation = {0, 0};
+    List<String> names = new ArrayList<>();
+    List<JSONObject> requests = new ArrayList<>();
+    Runnable[] show = new Runnable[1];
+    show[0] =
         () -> {
+          if (names.isEmpty()) return;
           int mine = ++generation[0];
-          for (TextView other : chips) {
-            boolean on = other == chip;
-            other.setTextColor(on ? Color.WHITE : MUTED);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(on ? 0xff189af7 : PANEL);
-            shape.setCornerRadius(dp(18));
-            other.setBackground(shape);
-          }
-          grid.removeAllViews();
+          current.setText(names.get(generation[1]));
+          list.removeViews(gridStart, list.getChildCount() - gridStart);
           TextView status = new TextView(this);
           status.setText("Loading…");
           status.setTextColor(MUTED);
@@ -2353,32 +2382,46 @@ public final class MainActivity extends WatchActivity {
           status.setPadding(0, dp(16), 0, dp(16));
           grid.addView(status);
           call(
-              request,
+              requests.get(generation[1]),
               r -> {
                 if (mine != generation[0]) return;
-                JSONArray stickers = r.optJSONArray("stickers");
-                grid.removeAllViews();
-                if (stickers == null || stickers.length() == 0) {
+                JSONArray found = r.optJSONArray("stickers");
+                list.removeViews(gridStart, list.getChildCount() - gridStart);
+                if (found == null || found.length() == 0) {
                   status.setText("No stickers here yet");
                   grid.addView(status);
                   return;
                 }
-                stickerGrid(reply, grid, stickers, 0);
+                stickerGrid(reply, grid, found, 0);
               });
         };
-    chip.setOnClickListener(v -> select.run());
-    if (first) select.run();
-    else {
-      boolean none = generation[0] == 0;
-      if (none) select.run();
-      else {
-        chip.setTextColor(MUTED);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(PANEL);
-        shape.setCornerRadius(dp(18));
-        chip.setBackground(shape);
-      }
-    }
+    prev.setOnClickListener(
+        v -> {
+          if (names.isEmpty()) return;
+          generation[1] = (generation[1] + names.size() - 1) % names.size();
+          show[0].run();
+        });
+    next.setOnClickListener(
+        v -> {
+          if (names.isEmpty()) return;
+          generation[1] = (generation[1] + 1) % names.size();
+          show[0].run();
+        });
+    names.add("Recent");
+    requests.add(obj("getRecentStickers", "is_attached", false));
+    names.add("Favorites");
+    requests.add(obj("getFavoriteStickers"));
+    show[0].run();
+    call(
+        obj("getInstalledStickerSets", "sticker_type", obj("stickerTypeRegular")),
+        r -> {
+          JSONArray packs = r.optJSONArray("sets");
+          for (int i = 0; packs != null && i < packs.length(); i++) {
+            JSONObject pack = packs.optJSONObject(i);
+            names.add(pack.optString("title"));
+            requests.add(obj("getStickerSet", "set_id", pack.optString("id")));
+          }
+        });
   }
 
   private void stickerGrid(long reply, LinearLayout grid, JSONArray stickers, int start) {
