@@ -82,14 +82,16 @@ final class ArcPanel extends View {
     float base = orbit(getContext()) - text.getTextSize() * .36f;
     float textDeg = (float) Math.toDegrees(width * unit / base);
     if (avatar) {
-      // Avatar and name are centred together as one group, with a clear gap between them.
-      float slot = deg(24 + 9);
-      float group = (slot + textDeg) / 2;
-      topHalf = Math.max(10, group - deg(10));
+      // Symmetric band; the avatar sits at its left end and the name is centred in the free
+      // space between the avatar's right edge and the band's right edge.
+      float cap = deg(13);
+      float visual = (textDeg + deg(41)) / 2; // half-width including the round caps
+      topHalf = Math.max(10, visual - cap);
       topRight = topHalf;
-      avatarAt = -group + deg(12);
-      textFrom = -group + slot;
-      groupEnd = group + deg(4);
+      avatarAt = -visual + deg(15);
+      float freeFrom = avatarAt + deg(12), freeTo = visual;
+      textFrom = (freeFrom + freeTo) / 2 - textDeg / 2;
+      groupEnd = textFrom + textDeg + deg(4);
     } else {
       topHalf = Math.max(8, textDeg / 2 + deg(8));
       topRight = topHalf;
