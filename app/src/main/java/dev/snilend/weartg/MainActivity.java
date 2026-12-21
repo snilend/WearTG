@@ -282,7 +282,7 @@ public final class MainActivity extends WatchActivity {
     if (heading == null) return;
     if (banded) {
       list.setPadding(dp(inset), dp(46), dp(inset), dp(40));
-      setContentView(band(heading, backMark(), 0, null, null, true));
+      setContentView(band(heading, backMark(), 0, null, null, true, true));
     } else {
       TextView header = label(heading, 18, SKY);
       header.setTypeface(Typeface.DEFAULT_BOLD);
@@ -293,7 +293,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   /** Curved title band over a page: round mark at the left end, title bent along the band, optional round action at the right. */
-  private FrameLayout band(String label, View mark, int action, String actionName, Runnable run, boolean avatar) {
+  private FrameLayout band(String label, View mark, int action, String actionName, Runnable run, boolean avatar, boolean plain) {
     android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
     FrameLayout root;
     if (holder instanceof FrameLayout && "wt-root".equals(holder.getTag())) root = (FrameLayout) holder;
@@ -306,6 +306,7 @@ public final class MainActivity extends WatchActivity {
     }
     root.addView(shade(true), new FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP));
     ArcPanel title = new ArcPanel(this, true, label, avatar);
+    if (plain) title.bare();
     root.addView(title, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
     if (mark != null) {
       PointF at = ArcPanel.at(this, true, title.avatarDegrees());
@@ -2170,7 +2171,7 @@ public final class MainActivity extends WatchActivity {
         };
     submitOnEnter(field, go);
     list.setPadding(dp(14), dp(50), dp(14), dp(74));
-    FrameLayout root = band(title, chatFace(), 0, null, null, true);
+    FrameLayout root = band(title, chatFace(), 0, null, null, true, false);
     float edge = ArcPanel.BOTTOM_HALF + 20;
     if (edit == null) {
       orbitButton(root, R.drawable.sticker, "Stickers", 0xff2c2c31, -edge, 28, () -> stickers(reply));

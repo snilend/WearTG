@@ -33,6 +33,20 @@ final class ArcPanel extends View {
   private String label = "";
   private Runnable click;
   private boolean down;
+  private boolean bare;
+
+  /** Text bent along the bezel with no grey band behind it (plain sub-menu titles). */
+  void bare() {
+    bare = true;
+    // The title is centred on its own; the back button sits just left of the text.
+    float room = 110 * unit;
+    CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
+    float base = orbit(getContext()) - text.getTextSize() * .36f;
+    float textDeg = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
+    textFrom = -textDeg / 2;
+    groupEnd = textDeg / 2 + deg(2);
+    avatarAt = -(textDeg / 2 + deg(18));
+  }
 
   ArcPanel(Context c, boolean top, String label) {
     this(c, top, label, true);
@@ -128,7 +142,7 @@ final class ArcPanel extends View {
 
   @Override
   protected void onDraw(Canvas canvas) {
-    canvas.drawPath(centre, band);
+    if (!bare) canvas.drawPath(centre, band);
     float c = getWidth() * .5f, r = orbit(getContext());
     float size = text.getTextSize();
     if (top) {

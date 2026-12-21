@@ -205,6 +205,7 @@ final class WatchPlayer extends FrameLayout {
     back.setContentDescription("Close player");
     back.setOnClickListener(v -> close.run());
     ArcPanel band = new ArcPanel(activity, true, label);
+    band.bare();
     controls.addView(band, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP | Gravity.START));
     PointF backAt = ArcPanel.at(activity, true, band.avatarDegrees());
     LayoutParams backSize = new LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
