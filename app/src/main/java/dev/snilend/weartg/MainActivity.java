@@ -109,6 +109,12 @@ public final class MainActivity extends WatchActivity {
   }
 
   @Override
+  protected void onStop() {
+    if (ready) tidyStorage();
+    super.onStop();
+  }
+
+  @Override
   protected void onDestroy() {
     closeViewer();
     if (images != null) images.clear();
@@ -588,8 +594,12 @@ public final class MainActivity extends WatchActivity {
 
   /** One field with the magnifier built in; Enter or the icon runs the search. */
   private void searchForm(Consumer<String> done, Runnable cancel) {
+    searchForm("Search chats", done, cancel);
+  }
+
+  private void searchForm(String hint, Consumer<String> done, Runnable cancel) {
     screen("Search", cancel);
-    EditText field = inputField("Search chats", "", 1, false);
+    EditText field = inputField(hint, "", 1, false);
     list.setPadding(dp(14), dp(66), dp(14), dp(40));
     Runnable go =
         () -> {
@@ -673,6 +683,18 @@ public final class MainActivity extends WatchActivity {
       return;
     }
     if (!ready) return;
+    if (kind.equals("updateFile")) {
+      if (child(child(event, "file"), "local").optBoolean("is_downloading_completed")) tidyLater();
+      return;
+    }
+    if (kind.equals("updateUserStatus")) {
+      if (statusDot != null && peer != 0 && event.optLong("user_id") == peer) presence(child(event, "status"));
+      return;
+    }
+    if (kind.equals("updateChatAction")) {
+      if (statusDot != null && event.optLong("chat_id") == chat) typing(event);
+      return;
+    }
     if (kind.equals("updateChatFolders")) {
       refreshFolderBar();
       return;
@@ -991,7 +1013,6 @@ public final class MainActivity extends WatchActivity {
           premium = me.optBoolean("is_premium");
           if (design != null) design.selfId = selfId;
         });
-        NotifyService.sync(this);
         tidyStorage();
         home();
         return;
@@ -1561,25 +1582,54 @@ public final class MainActivity extends WatchActivity {
     return row;
   }
 
-  /** Downloaded media would otherwise pile up on the watch: trim it once a day. */
+  private static final long CACHE_LIMIT = 20L << 20;
+  private boolean tidyPending;
+  private final Runnable tidy = this::tidyStorage;
+
+  /** Trims soon after something was downloaded, once the file has been used. */
+  private void tidyLater() {
+    if (tidyPending) return;
+    tidyPending = true;
+    ui.postDelayed(tidy, 40_000);
+  }
+
+  /** Downloaded and temporary files together stay under the limit; the oldest go first. */
   private void tidyStorage() {
-    SharedPreferences prefs = getSharedPreferences("ui", MODE_PRIVATE);
-    long now = System.currentTimeMillis();
-    if (now - prefs.getLong("tidied", 0) < 86_400_000L) return;
-    prefs.edit().putLong("tidied", now).apply();
+    tidyPending = false;
+    ui.removeCallbacks(tidy);
+    if (td == null) return;
+    long own = size(getCacheDir());
+    JSONArray types = new JSONArray();
+    for (String kind :
+        new String[] {
+          "Animation", "Audio", "Document", "Photo", "PhotoStory", "ProfilePhoto", "Sticker",
+          "Thumbnail", "Video", "VideoNote", "VideoStory", "VoiceNote", "Wallpaper",
+          "NotificationSound", "LivePhotoVideo", "SecretThumbnail", "Secret", "Unknown"
+        }) types.put(obj("fileType" + kind));
     td.send(
         obj(
             "optimizeStorage",
             "size",
-            200L * 1024 * 1024,
+            Math.max(0, CACHE_LIMIT - own),
             "ttl",
-            7 * 86400,
+            30 * 86400,
             "count",
-            -1,
+            100000,
             "immunity_delay",
-            3600),
+            30,
+            "file_types",
+            types),
         r -> {});
   }
+
+  private static long size(java.io.File file) {
+    if (file.isFile()) return file.length();
+    java.io.File[] inside = file.listFiles();
+    long total = 0;
+    if (inside != null) for (java.io.File f : inside) total += size(f);
+    return total;
+  }
+
 
   private void updates() {
     startActivity(new Intent(this, UpdateActivity.class));
@@ -1605,25 +1655,6 @@ public final class MainActivity extends WatchActivity {
     TextView menuTitle = label("Settings", 18, SKY);
     menuTitle.setTypeface(Typeface.DEFAULT_BOLD);
     menuRow(R.drawable.saved, 0xff2b95e9, "Saved Messages", null, this::saved);
-    boolean on = NotifyService.enabled(this);
-    TextView alerts =
-        menuRow(R.drawable.bell, 0xfff0932b, "Notifications", null, null);
-    boolean[] state = {on};
-    alerts.setCompoundDrawablePadding(dp(10));
-    alerts.setCompoundDrawables(
-        alerts.getCompoundDrawables()[0], null, Tiles.switchLook(this, on), null);
-    alerts.setOnClickListener(
-        v -> {
-          state[0] = !state[0];
-          if (state[0]
-              && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                  != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 12);
-          NotifyService.set(this, state[0]);
-          alerts.setCompoundDrawables(
-              alerts.getCompoundDrawables()[0], null, Tiles.switchLook(this, state[0]), null);
-          menuNote.setVisibility(state[0] ? View.VISIBLE : View.GONE);
-        });
     menuRow(
         R.drawable.emoji,
         0xff9b6cf0,
@@ -1647,12 +1678,8 @@ public final class MainActivity extends WatchActivity {
                 "Sign out",
                 () -> call(obj("logOut"), r -> {}),
                 this::menu));
-    menuNote = note("Checks every 30 s in the background and uses more battery. Message text is hidden.");
-    menuNote.setVisibility(on ? View.VISIBLE : View.GONE);
     note("Unofficial Telegram client");
   }
-
-  private TextView menuNote;
 
   private String describe(JSONObject message) {
     JSONObject c = child(message, "content");
@@ -1747,6 +1774,53 @@ public final class MainActivity extends WatchActivity {
     ui.postDelayed(() -> row.setBackground(null), 1400);
   }
 
+  private boolean searching;
+  private StatusDot statusDot;
+  private long peer;
+  private int presenceState;
+  private final Runnable typingOver = () -> statusDot.show(presenceState);
+
+  private void jumpFromSearch(long id) {
+    focusMessage = id;
+    history(id, "");
+  }
+
+  private void searchChat() {
+    searchForm("Search messages", q -> history(0, q), this::latest);
+  }
+
+  /** In a private chat the avatar shows whether the other side is online. */
+  private void watchPeer(JSONObject info, long target) {
+    ui.removeCallbacks(typingOver);
+    presenceState = StatusDot.NONE;
+    JSONObject kind = child(info, "type");
+    if (!type(kind).matches("chatType(Private|Secret)") || target == selfId) return;
+    long uid = kind.optLong("user_id");
+    td.send(
+        obj("getUser", "user_id", uid),
+        u -> {
+          if (isDestroyed() || chat != target || type(u).equals("error")) return;
+          if (type(child(u, "type")).equals("userTypeBot")) return;
+          peer = uid;
+          presence(child(u, "status"));
+        });
+  }
+
+  private void presence(JSONObject status) {
+    presenceState = type(status).equals("userStatusOnline") ? StatusDot.ONLINE : StatusDot.OFFLINE;
+    statusDot.show(presenceState);
+  }
+
+  private void typing(JSONObject event) {
+    if (child(event, "sender_id").optLong("user_id") == selfId) return;
+    ui.removeCallbacks(typingOver);
+    if (type(child(event, "action")).equals("chatActionCancel")) typingOver.run();
+    else {
+      statusDot.show(StatusDot.TYPING);
+      ui.postDelayed(typingOver, 6000);
+    }
+  }
+
   private boolean atBottom() {
     return list.getHeight() - scroll.getHeight() - scroll.getScrollY() < dp(24);
   }
@@ -1792,11 +1866,12 @@ public final class MainActivity extends WatchActivity {
     boolean live = before == 0 && query.isEmpty();
     liveThread = live;
     List<View> writeParts = new ArrayList<>();
-    ArcPanel header = new ArcPanel(this, true, title, true);
+    searching = !query.isEmpty();
+    ArcPanel header = new ArcPanel(this, true, title, false, 80);
     header.click(this::options);
     header.setContentDescription("Chat profile");
     FrameLayout head = new FrameLayout(this);
-    head.addView(design.avatar(title, chat, null, 24), dp(24), dp(24));
+    head.addView(design.avatar(title, chat, null, 30), dp(30), dp(30));
     list.setPadding(dp(8), dp(44), dp(8), 0);
     scroll.setGentle(true);
     scroll.setCurve(.5f, .4f);
@@ -1807,12 +1882,26 @@ public final class MainActivity extends WatchActivity {
     root.addView(shade(true), new FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP));
     if (live) root.addView(shade(false), new FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM));
     root.addView(header, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-    PointF face = ArcPanel.at(this, true, header.avatarDegrees());
-    FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
-    hp.leftMargin = Math.round(face.x - dp(12));
-    hp.topMargin = Math.round(face.y - dp(12));
+    // Avatar and search sit either side of the title, the same size and height.
+    float beside = header.besideDegrees(3 + 15);
+    PointF face = ArcPanel.at(this, true, -beside), lens = ArcPanel.at(this, true, beside);
+    FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
+    hp.leftMargin = Math.round(face.x - dp(15));
+    hp.topMargin = Math.round(face.y - dp(15));
     head.setOnClickListener(v -> options());
     root.addView(head, hp);
+    statusDot = new StatusDot(this);
+    FrameLayout.LayoutParams dot = new FrameLayout.LayoutParams(dp(24), dp(14), Gravity.TOP | Gravity.START);
+    dot.leftMargin = Math.round(face.x + dp(10) - dp(12));
+    dot.topMargin = Math.round(face.y + dp(11) - dp(7));
+    root.addView(statusDot, dot);
+    peer = 0;
+    ImageButton find = design.icon(R.drawable.search, "Search in chat", 30, 0xff3a3a40, this::searchChat);
+    ringed(find);
+    FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
+    fp.leftMargin = Math.round(lens.x - dp(15));
+    fp.topMargin = Math.round(lens.y - dp(15));
+    root.addView(find, fp);
     if (live) {
       ArcPanel field = new ArcPanel(this, false, replyId == 0 ? "Message" : "Reply…");
       field.click(() -> compose(replyId, null, ""));
@@ -1859,7 +1948,8 @@ public final class MainActivity extends WatchActivity {
         info -> {
           if (isDestroyed() || !ready || style != design) return;
           head.removeAllViews();
-          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), dp(24), dp(24));
+          head.addView(style.avatar(name, target, info.optJSONObject("photo"), 30), dp(30), dp(30));
+          watchPeer(info, target);
           checkWriteRights(info, target, style, writeParts);
           if (chat == target) readUpTo(info.optLong("last_read_outbox_message_id"));
         });
@@ -1938,7 +2028,7 @@ public final class MainActivity extends WatchActivity {
                     "from_message_id",
                     before,
                     "limit",
-                    12,
+                    query.isEmpty() ? 12 : 30,
                     "offset",
                     focus == 0 ? 0 : -6,
                     "only_local",
@@ -2070,7 +2160,7 @@ public final class MainActivity extends WatchActivity {
     button("Message actions", () -> actions(m));
   }
 
-  private static final long MAX_FILE = 50L << 20;
+  private static final long MAX_FILE = 20L << 20;
 
   /** Wear OS has no system document picker (only stubs that show an error): use the built-in browser. */
   private void pickFile() {
@@ -2262,7 +2352,7 @@ public final class MainActivity extends WatchActivity {
                       : "";
               name = "attach-" + System.currentTimeMillis() + ext;
               if (size > MAX_FILE) {
-                ui.post(() -> toast("File is too large for the watch (50 MB max)"));
+                ui.post(() -> toast("File is too large for the watch (20 MB max)"));
                 return;
               }
               java.io.File dir = new java.io.File(getCacheDir(), "attach");
@@ -2546,9 +2636,11 @@ public final class MainActivity extends WatchActivity {
       }
     }
     rowMessages.put(m.optLong("id"), m);
-    bubble.setOnClickListener(v -> tap(v, m, () -> react(m)));
+    // A search result opens in its place in the conversation.
+    Runnable open = searching ? () -> jumpFromSearch(m.optLong("id")) : () -> react(m);
+    bubble.setOnClickListener(v -> tap(v, m, open));
     // The space beside a bubble belongs to the message too: media fills its whole bubble.
-    wrap.setOnClickListener(v -> tap(v, m, () -> react(m)));
+    wrap.setOnClickListener(v -> tap(v, m, open));
     wrap.setOnLongClickListener(
         v -> {
           actions(m);

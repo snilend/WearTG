@@ -54,7 +54,19 @@ final class ArcPanel extends View {
   }
 
   ArcPanel(Context c, boolean top, String label, boolean avatar) {
+    this(c, top, label, avatar, 96);
+  }
+
+  /** How far the band reaches either side of the top, round caps included, plus {@code units}. */
+  float besideDegrees(float units) {
+    return topHalf + deg(13 + units);
+  }
+
+  private float titleRoom;
+
+  ArcPanel(Context c, boolean top, String label, boolean avatar, float room) {
     super(c);
+    titleRoom = room;
     this.avatar = avatar;
     this.top = top;
     this.label = label;
@@ -77,7 +89,7 @@ final class ArcPanel extends View {
 
   /** Size the band to its content: avatar and name centred together as one group. */
   private void fitToTitle() {
-    float room = 96 * unit;
+    float room = titleRoom * unit;
     CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
     float width = text.measureText(fit, 0, fit.length()) / unit;
     float base = orbit(getContext()) - text.getTextSize() * .36f;

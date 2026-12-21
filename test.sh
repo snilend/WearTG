@@ -16,7 +16,6 @@ cp="$json:build/work/classes:$sdk/platforms/android-35/android.jar"
 javac --release 11 -encoding UTF-8 -cp "$cp" -d build/tests tests/*.java
 java -ea -cp "build/tests:$cp" dev.snilend.weartg.RequestTest
 java -ea -cp "build/tests:$cp" dev.snilend.weartg.MediaTest
-java -ea -cp "build/tests:$cp" dev.snilend.weartg.NotifyTest
 "$bt/apksigner" verify "$apk"
 "$bt/zipalign" -c -P 16 4 "$apk"
 "$bt/aapt" dump badging "$apk" > build/badging.txt
@@ -25,7 +24,7 @@ grep -q "dev.snilend.weartg.MainActivity" build/badging.txt
 for abi in x86 x86_64 armeabi-v7a arm64-v8a; do
     unzip -tq "$apk" "lib/$abi/libtdjsonjava.so"
 done
-test "$(grep -c '^uses-permission:' build/badging.txt)" = 12
+test "$(grep -c '^uses-permission:' build/badging.txt)" = 10
 ! grep -q 'android.permission.ACCESS_FINE_LOCATION' build/badging.txt
 grep -q 'android.permission.INTERNET' build/badging.txt
 grep -q 'android.permission.RECORD_AUDIO' build/badging.txt

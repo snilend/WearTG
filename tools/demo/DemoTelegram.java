@@ -45,8 +45,7 @@ final class Telegram {
       new JSONArray()
           .put(obj("chatFolderInfo", "id", 5, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Work"))))
           .put(obj("chatFolderInfo", "id", 6, "name", obj("chatFolderName", "text", obj("formattedText", "text", "Family"))));
-  Consumer<JSONObject> listener, observer;
-  boolean connected = true;
+  Consumer<JSONObject> listener;
   /** The account's quick reaction, as last reported by the server. */
   JSONObject defaultReaction;
   private Context ctx;
@@ -201,6 +200,10 @@ final class Telegram {
           top.put(obj("availableReaction", "type", obj("reactionTypeEmoji", "emoji", e), "needs_premium", false));
         r = obj("availableReactions", "top_reactions", top);
         break;
+      case "openChat":
+        long typed = chat;
+        main.postDelayed(() -> { if (listener != null) listener.accept(obj("updateChatAction", "chat_id", typed, "sender_id", obj("messageSenderUser", "user_id", typed), "action", obj("chatActionTyping"))); }, 8000);
+        break;
       case "getMessage":
         JSONArray every = history(chat);
         for (int k = 0; k < every.length(); k++)
@@ -215,6 +218,7 @@ final class Telegram {
       case "getMessageProperties":
         r = obj("messageProperties", "can_be_replied", true, "can_be_deleted_only_for_self", true, "can_be_forwarded", true, "can_be_edited", false);
         break;
+      case "searchChatMessages":
       case "getChatHistory":
         long from = q.optLong("from_message_id");
         JSONArray all = history(chat);
