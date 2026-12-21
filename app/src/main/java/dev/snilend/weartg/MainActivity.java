@@ -2125,8 +2125,18 @@ public final class MainActivity extends WatchActivity {
     JSONObject replyTo = child(m, "reply_to");
     if (type(replyTo).equals("messageReplyToMessage") && !bare) {
       String said = describe(replyTo);
-      if (said.isEmpty()) said = "Reply";
-      TextView quote = design.text("↩ " + said, 10, 0xffa9c9ea, false);
+      TextView quote = design.text("↩ " + (said.isEmpty() ? "Reply" : said), 10, 0xffa9c9ea, false);
+      if (said.isEmpty() && replyTo.optLong("message_id") != 0) {
+        // TDLib often omits the replied message's content: fetch it to show the real quote.
+        long quoteChat = replyTo.optLong("chat_id", chat);
+        td.send(
+            obj("getMessage", "chat_id", quoteChat == 0 ? m.optLong("chat_id") : quoteChat, "message_id", replyTo.optLong("message_id")),
+            original -> {
+              if (isDestroyed() || type(original).equals("error")) return;
+              String text = describe(original);
+              if (!text.isEmpty()) quote.setText("↩ " + text);
+            });
+      }
       quote.setSingleLine(true);
       quote.setEllipsize(TextUtils.TruncateAt.END);
       GradientDrawable bar = new GradientDrawable();
@@ -2787,6 +2797,14 @@ public final class MainActivity extends WatchActivity {
     submit(request, false);
   }
 
+  /** Telegram's own reason when it is a short code (PREMIUM_ACCOUNT_REQUIRED…), else the number. */
+  private static String sendError(JSONObject r) {
+    String why = r.optString("message");
+    if (why.matches("[A-Z_0-9]{2,45}"))
+      return "Not sent: " + why.replace('_', ' ').toLowerCase(Locale.ROOT);
+    return "Check chat before retrying • " + r.optInt("code");
+  }
+
   private void submit(JSONObject request, boolean sending) {
     dismissPopup();
     if (sending && threadAnywhere() && !hadReply) {
@@ -2800,8 +2818,7 @@ public final class MainActivity extends WatchActivity {
       td.send(
           request,
           r -> {
-            if (!isDestroyed() && type(r).equals("error"))
-              toast("Check chat before retrying • " + r.optInt("code"));
+            if (!isDestroyed() && type(r).equals("error")) toast(sendError(r));
           });
       return;
     }
@@ -2819,7 +2836,7 @@ public final class MainActivity extends WatchActivity {
           if (token != page || isDestroyed()) return;
           setContentView(contentOf(scroll));
           current.setVisibility(View.VISIBLE);
-          if (type(r).equals("error")) toast("Check chat before retrying • " + r.optInt("code"));
+          if (type(r).equals("error")) toast(sendError(r));
           else if (sending && threadBelow() && !hadReply) historyStack.pop().restore();
           else latest();
         });
