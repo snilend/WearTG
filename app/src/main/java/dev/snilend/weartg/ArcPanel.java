@@ -34,6 +34,7 @@ final class ArcPanel extends View {
   private Runnable click;
   private boolean down;
   private boolean bare;
+  private final Glass glass;
 
   /** Text bent along the bezel with no grey band behind it (plain sub-menu titles). */
   void bare() {
@@ -61,7 +62,7 @@ final class ArcPanel extends View {
     band.setStyle(Paint.Style.STROKE);
     band.setStrokeCap(Paint.Cap.ROUND);
     band.setStrokeWidth(THICK * unit);
-    band.setColor(0xf0242428);
+    glass = new Glass(this, unit);
     text.setSubpixelText(true);
     text.setLinearText(true);
     text.setColor(top ? 0xffffffff : 0xffd0d0d6);
@@ -158,7 +159,7 @@ final class ArcPanel extends View {
 
   @Override
   protected void onDraw(Canvas canvas) {
-    if (!bare) canvas.drawPath(centre, band);
+    if (!bare) glass.draw(canvas, outline);
     float c = getWidth() * .5f, r = orbit(getContext());
     float size = text.getTextSize();
     if (top) {
@@ -181,6 +182,18 @@ final class ArcPanel extends View {
       arc.addArc(c - base, c - base, c + base, c + base, 90 + sweep * .5f + 2, -sweep - 4);
       canvas.drawTextOnPath(fit.toString(), arc, 0, 0, text);
     }
+  }
+
+  @Override
+  protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    if (!bare) glass.attach();
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    glass.detach();
+    super.onDetachedFromWindow();
   }
 
   @Override

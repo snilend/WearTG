@@ -20,6 +20,8 @@ final class ArcClock extends View {
   private final RectF box = new RectF();
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final float density;
+  private final Glass glass;
+  private final Path band = new Path(), outline = new Path();
   private String time = "";
   private final Runnable tick =
       new Runnable() {
@@ -34,7 +36,7 @@ final class ArcClock extends View {
   ArcClock(Context c) {
     super(c);
     density = Ui.unit(c);
-    cap.setColor(0xf0242428);
+    glass = new Glass(this, density);
     text.setColor(0xffffffff);
     text.setTextSize(13 * density);
     text.setTypeface(Typeface.DEFAULT_BOLD);
@@ -51,11 +53,13 @@ final class ArcClock extends View {
   @Override
   protected void onAttachedToWindow() {
     super.onAttachedToWindow();
+    glass.attach();
     tick.run();
   }
 
   @Override
   protected void onDetachedFromWindow() {
+    glass.detach();
     handler.removeCallbacks(tick);
     super.onDetachedFromWindow();
   }
@@ -92,7 +96,11 @@ final class ArcClock extends View {
     // round caps add half the thickness at each end; remove it from the arc itself
     float capDeg = (float) Math.toDegrees(THICKNESS * density * .5f / r);
     float inner = Math.max(1, sweep - 2 * capDeg);
-    canvas.drawArc(box, 270 - inner * .5f, inner, false, cap);
+    band.reset();
+    band.addArc(box, 270 - inner * .5f, inner);
+    outline.reset();
+    cap.getFillPath(band, outline);
+    glass.draw(canvas, outline);
     float baseline = r - text.getTextSize() * .36f;
     float ts = (float) Math.toDegrees(width / baseline);
     arc.reset();
