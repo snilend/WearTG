@@ -91,8 +91,8 @@ final class Profile {
 
   /** Profile: avatar, name and status, then round action buttons (not a list of text rows). */
   void options() {
-    a.screen(null, a::latest);
-    a.list.setPadding(a.dp(12), a.dp(30), a.dp(12), a.dp(34));
+    a.screen("Profile", a::latest);
+    a.list.setPadding(a.dp(12), a.dp(44), a.dp(12), a.dp(34));
     FrameLayout face = new FrameLayout(a);
     LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(a.dp(58), a.dp(58));
     fl.gravity = Gravity.CENTER_HORIZONTAL;

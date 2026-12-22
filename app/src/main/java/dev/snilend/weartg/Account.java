@@ -248,10 +248,8 @@ final class Account {
   }
 
   void menu() {
-    a.screen(null, a.chatList::home);
-    a.list.setPadding(a.dp(14), a.dp(30), a.dp(14), a.dp(40));
-    TextView menuTitle = a.label("Settings", 18, SKY);
-    menuTitle.setTypeface(Typeface.DEFAULT_BOLD);
+    a.screen("Settings", a.chatList::home);
+    a.list.setPadding(a.dp(14), a.dp(46), a.dp(14), a.dp(40));
     menuRow(R.drawable.saved, 0xff2b95e9, "Saved Messages", null, a.chatList::saved);
     menuRow(
         R.drawable.emoji,

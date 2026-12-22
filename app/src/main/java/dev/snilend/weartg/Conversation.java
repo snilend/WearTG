@@ -188,6 +188,35 @@ final class Conversation {
     a.ui.postDelayed(pendingTap, DOUBLE_TAP);
   }
 
+  /** The author of a message forwarded from a channel, a group or a hidden account. */
+  private void originAuthor(
+      LinearLayout wrap, LinearLayout bubble, JSONObject origin, boolean noName, boolean picture) {
+    ChatUI style = a.design;
+    FrameLayout face = new FrameLayout(a);
+    wrap.addView(face, a.dp(20), a.dp(20));
+    WatchScroll.companion(wrap, face);
+    a.design.gap(wrap, 4);
+    TextView author = a.design.text("…", 11, ChatUI.ACCENT, true);
+    if (!noName) bubble.addView(author, -1, -2);
+    if (picture) author.setPadding(a.dp(7), a.dp(3), a.dp(7), a.dp(3));
+    String hidden = origin.optString("sender_name");
+    if (!hidden.isEmpty()) {
+      author.setText(hidden);
+      face.addView(style.avatar(hidden, hidden.hashCode(), null, 20), a.dp(20), a.dp(20));
+      return;
+    }
+    long source = origin.has("chat_id") ? origin.optLong("chat_id") : origin.optLong("sender_chat_id");
+    a.td.send(
+        obj("getChat", "chat_id", source),
+        info -> {
+          if (a.isDestroyed() || a.design != style || !a.ready) return;
+          String name = info.optString("title", "Telegram");
+          author.setText(name);
+          face.addView(
+              style.avatar(name, source, info.optJSONObject("photo"), 20), a.dp(20), a.dp(20));
+        });
+  }
+
   /** One line: reactions on the left, the time on the right. */
   LinearLayout beside(View pills, TextView clock, boolean spread) {
     LinearLayout line = a.design.line(false);
@@ -202,7 +231,8 @@ final class Conversation {
   /** One check: delivered to Telegram. Two: the other side has read it. */
   void tick(long message, TextView clock, String time) {
     clock.setTag(time);
-    clock.setText(time + (message <= readUpTo ? " ✓✓" : " ✓"));
+    clock.setText(Ticks.after(time, message <= readUpTo));
+    clock.setContentDescription(time + (message <= readUpTo ? ", read" : ", sent"));
   }
 
   void readUpTo(long message) {
@@ -235,7 +265,8 @@ final class Conversation {
 
   /** In a chat with a person the header has room for the first name only. */
   String shortName() {
-    if (a.chat <= 0 || a.chat == a.selfId) return a.title;
+    if (a.chat != 0 && a.chat == a.selfId) return "Saved";
+    if (a.chat <= 0) return a.title;
     String first = a.title.trim().split("\\s+")[0];
     return first.codePoints().anyMatch(Character::isLetterOrDigit) ? first : a.title;
   }
@@ -386,6 +417,8 @@ final class Conversation {
     head.addView(a.design.avatar(a.title, a.chat, null, 22), a.dp(22), a.dp(22));
     a.list.setPadding(a.dp(8), a.dp(44), a.dp(8), 0);
     a.scroll.setGentle(true);
+    a.scroll.setFloor(0);
+    a.scroll.setPadding(0, 0, 0, 0);
     a.scroll.setCurve(.5f, .4f);
     android.view.ViewGroup holder = (android.view.ViewGroup) a.scroll.getParent();
     FrameLayout root = new FrameLayout(a);
@@ -679,8 +712,15 @@ final class Conversation {
   }
 
   View messageRow(JSONObject m) {
-    boolean out = m.optBoolean("is_outgoing");
+    // Saved Messages reads like a group: what was forwarded there sits on the left under its author.
+    boolean saved = a.chat != 0 && a.chat == a.selfId;
+    JSONObject origin = saved ? child(child(m, "forward_info"), "origin") : new JSONObject();
+    boolean fromOther =
+        origin.length() > 0 && origin.optLong("sender_user_id") != a.selfId;
+    boolean out = saved ? !fromOther : m.optBoolean("is_outgoing");
     JSONObject content = child(m, "content"), sender = child(m, "sender_id");
+    if (fromOther && origin.has("sender_user_id"))
+      sender = obj("messageSenderUser", "user_id", origin.optLong("sender_user_id"));
     MediaItem media = MediaItem.from(m);
     String state = type(child(m, "sending_state"));
     String time =
@@ -698,7 +738,9 @@ final class Conversation {
     } else if (media != null && media.kind != MediaItem.Kind.AUDIO) {
       a.design.mediaBubble(bubble, out);
     }
-    if (!out && a.chat > 0) {
+    if (fromOther && !origin.has("sender_user_id")) {
+      originAuthor(wrap, bubble, origin, bare, media != null);
+    } else if (!out && !saved && a.chat > 0) {
       // Private chat: the interlocutor is the title, no avatar or name inside the bubbles.
     } else if (!out && sender.has("user_id")) {
       long uid = sender.optLong("user_id");
@@ -708,7 +750,8 @@ final class Conversation {
       WatchScroll.companion(wrap, face);
       a.design.gap(wrap, 4);
       TextView author = a.design.text("…", 11, ChatUI.ACCENT, true);
-      if (!bare && media == null) bubble.addView(author, -1, -2);
+      if (!bare && (media == null || saved)) bubble.addView(author, -1, -2);
+      if (saved && media != null) author.setPadding(a.dp(7), a.dp(3), a.dp(7), a.dp(3));
       Consumer<JSONObject> show =
           u -> {
             if (a.isDestroyed() || a.design != style || !a.ready) return;
@@ -811,8 +854,8 @@ final class Conversation {
     JSONObject where = Attachments.locationOf(content);
     if (where != null) {
       int wide = out ? 164 : 156;
-      MapCard map = new MapCard(a, a.td, a.images, a.chat, where, wide, 100);
-      map.setBackground(a.design.mediaMask(0xff24282c, out));
+      MapCard map = new MapCard(a, where);
+      map.setBackground(a.design.mediaMask(0xff1f2429, out));
       map.setClipToOutline(true);
       bubble.addView(map, a.dp(wide), a.dp(100));
       mediaAt = bubble.getChildCount() - 1;
@@ -852,7 +895,7 @@ final class Conversation {
       clock.setText(mark);
       clock.setContentDescription(time + ", not sent");
     }
-    if (out && state.isEmpty()) {
+    if (out && !saved && state.isEmpty()) {
       clocks.put(m.optLong("id"), clock);
       tick(m.optLong("id"), clock, time);
     }

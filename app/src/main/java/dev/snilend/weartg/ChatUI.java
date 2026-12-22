@@ -420,7 +420,7 @@ final class ChatUI {
       if (audio) lp.leftMargin = d(4);
       frame.addView(play, lp);
     }
-    if (!audio && !media.spoiler && !round) {
+    if (!audio && !media.spoiler && !round && !(photo && media.duration == 0)) {
       String tag =
           media.duration > 0
               ? String.format(Locale.ROOT, "%d:%02d", media.duration / 60, media.duration % 60)

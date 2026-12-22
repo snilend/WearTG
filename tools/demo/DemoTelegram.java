@@ -138,6 +138,11 @@ final class Telegram {
     for (int i = 0; i < 22; i++, id++) {
       JSONObject body = i == 19 ? photo : i == 18 ? square : i == 16 ? tune : i == 9 ? venue : i == 20 ? voice : i == 17 ? note : i == 15 ? place : text(words[i % words.length]);
       JSONObject one = msg(chat, id, i % 3 == 1, 1 + i % 4, body);
+      if (chat == 99) try {
+        if (i % 4 == 0) one.put("forward_info", obj("messageForwardInfo", "origin", obj("messageOriginUser", "sender_user_id", 2)));
+        if (i % 4 == 2) one.put("forward_info", obj("messageForwardInfo", "origin", obj("messageOriginChannel", "chat_id", 3)));
+        if (i % 4 == 3) one.put("forward_info", obj("messageForwardInfo", "origin", obj("messageOriginHiddenUser", "sender_name", "Old Friend")));
+      } catch (Exception e) { }
       if (i == 21) try { one.put("reply_to", obj("messageReplyToMessage", "message_id", 41, "content", text("Made it to the lake!"))); } catch (Exception e) { }
       asc.add(one);
     }
@@ -178,6 +183,10 @@ final class Telegram {
         r = obj("chats", "chat_ids", ids);
         break;
       case "getChat":
+        if (chat == 99) {
+          r = obj("chat", "id", 99, "title", "Demo", "type", obj("chatTypePrivate", "user_id", 99));
+          break;
+        }
         int i = (int) chat - 1;
         if (i < 0 || i >= NAMES.length) {
           r = obj("error", "code", 404, "message", "Chat not found");

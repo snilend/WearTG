@@ -78,7 +78,7 @@ final class Composer {
         };
     a.submitOnEnter(field, go);
     a.list.setPadding(a.dp(14), a.dp(50), a.dp(14), a.dp(74));
-    FrameLayout root = a.band(a.title, chatFace(), 0, null, null, true, false);
+    FrameLayout root = a.band(a.conversation.shortName(), chatFace(), 0, null, null, true, false);
     float edge = ArcPanel.BOTTOM_HALF + 20;
     if (edit == null) {
       orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 28, () -> emojis(reply, edit, new android.text.SpannableStringBuilder(field.getText())));
@@ -86,6 +86,8 @@ final class Composer {
     }
     orbitButton(
         root, edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, 0, 34, go);
+    View send = root.getChildAt(root.getChildCount() - 1);
+    ((FrameLayout.LayoutParams) send.getLayoutParams()).topMargin -= a.dp(7);
   }
 
   ArcPanel messageBand;

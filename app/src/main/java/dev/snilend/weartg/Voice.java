@@ -152,45 +152,48 @@ final class Voice {
   java.io.File reviewDraft;
   final VoiceRecorder recorder = new VoiceRecorder();
 
+  /** The microphone button records at once; without permission it asks first. */
   void voice(long reply) {
+    if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      record(reply);
+      return;
+    }
     a.screen(reply != 0 ? "Voice reply" : "Voice note", a::latest);
-    a.note("Up to 60 seconds. Review before sending.");
+    a.note("Allow the microphone to record voice messages.");
     a.iconTile(
         R.drawable.mic,
         0xffe5484d,
-        "Record",
+        "Allow",
         SKY,
         INK,
-        () -> {
-          if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-              != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            a.requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, 10);
-            return;
+        () -> a.requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, 10));
+  }
+
+  private void record(long reply) {
+    a.screen(reply != 0 ? "Voice reply" : "Recording", a::latest);
+    TextView time = a.label("0 s", 28, RED);
+    try {
+      recorder.start(a.getCacheDir());
+      a.getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+    } catch (Exception e) {
+      recorder.discard();
+      a.toast("Microphone unavailable");
+      a.latest();
+      return;
+    }
+    int token = a.page;
+    a.ui.post(
+        new Runnable() {
+          public void run() {
+            if (token != a.page || !recorder.recording()) return;
+            time.setText(recorder.elapsed() + " s");
+            if (recorder.elapsed() >= 60) reviewVoice(reply);
+            else a.ui.postDelayed(this, 250);
           }
-          a.screen("Recording", a::latest);
-          TextView time = a.label("0 s", 20, RED);
-          try {
-            recorder.start(a.getCacheDir());
-            a.getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-          } catch (Exception e) {
-            recorder.discard();
-            a.toast("Microphone unavailable");
-            a.latest();
-            return;
-          }
-          int token = a.page;
-          a.ui.post(
-              new Runnable() {
-                public void run() {
-                  if (token != a.page || !recorder.recording()) return;
-                  time.setText(recorder.elapsed() + " s");
-                  if (recorder.elapsed() >= 60) reviewVoice(reply);
-                  else a.ui.postDelayed(this, 250);
-                }
-              });
-          a.iconTile(R.drawable.stop, 0xffe5484d, "Stop", SKY, INK, () -> reviewVoice(reply));
-          a.iconTile(R.drawable.trash, 0xff6b6b73, "Discard", Color.WHITE, PANEL, a::onBackPressed);
         });
+    a.iconTile(R.drawable.stop, 0xffe5484d, "Stop", SKY, INK, () -> reviewVoice(reply));
+    a.iconTile(R.drawable.trash, 0xff6b6b73, "Discard", Color.WHITE, PANEL, a::onBackPressed);
   }
 
   void reviewVoice(long reply) {

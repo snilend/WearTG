@@ -34,6 +34,9 @@ final class ChatList {
     Runnable parent =
         forward != null ? a::returnToSource : archive || !query.isEmpty() ? this::home : null;
     a.screen(null, parent);
+    // The chat list keeps its own deep curve.
+    a.scroll.setFloor(0);
+    a.scroll.setPadding(0, 0, 0, 0);
     if (a.chat != 0) a.td.send(obj("closeChat", "chat_id", a.chat), r -> {});
     a.chat = 0;
     Runnable reload =

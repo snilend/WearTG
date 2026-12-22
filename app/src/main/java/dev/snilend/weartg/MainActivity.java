@@ -285,6 +285,10 @@ public final class MainActivity extends WatchActivity {
     back = parent;
     refresh = null;
     scroll = new WatchScroll(this);
+    // Menus and grids never shrink rows into unreadable dots: a row appears once it fits at a
+    // readable size, and there is room to scroll the last ones up to where they do.
+    scroll.setFloor(.62f);
+    scroll.setPadding(0, 0, 0, dp(48));
     list = new LinearLayout(this);
     list.setOrientation(LinearLayout.VERTICAL);
     list.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -330,7 +334,6 @@ public final class MainActivity extends WatchActivity {
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.TOP | Gravity.START);
       lp.leftMargin = Math.round(at.x - dp(side) / 2f);
       lp.topMargin = Math.round(at.y - dp(side) / 2f);
-      if (plain) mark.setRotation(title.avatarDegrees());
       root.addView(mark, lp);
     }
     if (action != 0) {

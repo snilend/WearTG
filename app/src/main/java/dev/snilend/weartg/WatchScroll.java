@@ -21,6 +21,13 @@ public final class WatchScroll extends ScrollView {
   private final float rotaryFactor;
   private Boolean roundOverride;
   private boolean gentle;
+  private float floor;
+
+  /** Rows that would have to shrink below this scale are not drawn yet; 0 shrinks without limit. */
+  void setFloor(float scale) {
+    floor = scale;
+    requestLayout();
+  }
   private boolean animating;
   private float targetY;
   private long previousFrame;
@@ -358,7 +365,7 @@ public final class WatchScroll extends ScrollView {
       }
       // A module that cannot fit the screen even at its smallest scale has left the visible area:
       // hide it instead of drawing a phantom stacked beside the last visible module.
-      boolean gone = !fits(mx, my + shift, w * sc, h * sc, cx, cy, edge + 6 * density);
+      boolean gone = sc < floor || !fits(mx, my + shift, w * sc, h * sc, cx, cy, edge + 6 * density);
       if (gone) {
         v.setAlpha(0);
         if (mate != null) mate.setAlpha(0);

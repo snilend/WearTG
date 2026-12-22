@@ -40,8 +40,8 @@ final class Attachments {
     JSONObject where = locationOf(content);
     a.screen("Location", a::latest);
     if (where == null) return;
-    MapCard map = new MapCard(a, a.td, a.images, a.chat, where, 200, 130);
-    map.setBackground(a.design.shape(0xff24282c, 20));
+    MapCard map = new MapCard(a, where);
+    map.setBackground(a.design.shape(0xff1f2429, 20));
     map.setClipToOutline(true);
     a.list.addView(map, new LinearLayout.LayoutParams(-1, a.dp(130)));
     if (type(content).equals("messageVenue")) {
@@ -91,9 +91,9 @@ final class Attachments {
                   MEDIA_PERMISSION));
       return;
     }
-    a.iconTile(R.drawable.file, 0xff2b95e9, "Photos", Color.WHITE, PANEL, () -> mediaList("Photos", android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI));
+    a.iconTile(R.drawable.image, 0xff2b95e9, "Photos", Color.WHITE, PANEL, () -> mediaList("Photos", android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI));
     a.iconTile(R.drawable.play_media, 0xfff0932b, "Videos", Color.WHITE, PANEL, () -> mediaList("Videos", android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI));
-    a.iconTile(R.drawable.mic, 0xff9b6cf0, "Audio", Color.WHITE, PANEL, () -> mediaList("Audio", android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI));
+    a.iconTile(R.drawable.note, 0xff9b6cf0, "Audio", Color.WHITE, PANEL, () -> mediaList("Audio", android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI));
     a.iconTile(R.drawable.saved, 0xff34c38f, "Send folder", Color.WHITE, PANEL, this::sendFolder);
   }
 
@@ -155,7 +155,7 @@ final class Attachments {
                       box.setCornerRadius(a.dp(18));
                       face.setBackground(box);
                       face.setClipToOutline(true);
-                      face.setImageResource(heading.equals("Audio") ? R.drawable.mic : R.drawable.file);
+                      face.setImageResource(heading.equals("Audio") ? R.drawable.note : R.drawable.image);
                       face.setColorFilter(0xff8a8a93);
                       face.setPadding(a.dp(11), a.dp(11), a.dp(11), a.dp(11));
                       row.addView(face, a.dp(44), a.dp(44));
@@ -379,8 +379,8 @@ final class Attachments {
                       Requests.location(
                           found.getLatitude(), found.getLongitude(), found.getAccuracy())));
           JSONObject spot = obj("location", "latitude", found.getLatitude(), "longitude", found.getLongitude());
-          MapCard map = new MapCard(a, a.td, a.images, a.chat, spot, 200, 90);
-          map.setBackground(a.design.shape(0xff24282c, 20));
+          MapCard map = new MapCard(a, spot);
+          map.setBackground(a.design.shape(0xff1f2429, 20));
           map.setClipToOutline(true);
           LinearLayout.LayoutParams card = new LinearLayout.LayoutParams(-1, a.dp(90));
           card.topMargin = a.dp(2);
