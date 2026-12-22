@@ -34,6 +34,14 @@ final class ArcPanel extends View {
   private Runnable click;
   private boolean down;
   private boolean bare;
+  private boolean typing;
+  private final Paint dots = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+  /** While someone is typing the name moves up and three dots run beneath it. */
+  void typing(boolean on) {
+    typing = on;
+    invalidate();
+  }
   private final Glass glass;
 
   /** Text bent along the bezel with no grey band behind it (plain sub-menu titles). */
@@ -187,13 +195,24 @@ final class ArcPanel extends View {
     if (top) {
       // Left end is taken by the avatar; the name runs along the rest of the band.
       float from = textFrom, to = groupEnd;
-      float base = r - size * .36f;
+      float base = r - size * .36f + (typing ? 3 * unit : 0);
       float room = (float) Math.toRadians(to - from) * base;
       CharSequence fit = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END);
       float sweep = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
       arc.reset();
       arc.addArc(c - base, c - base, c + base, c + base, 270 + from, sweep + 4);
       canvas.drawTextOnPath(fit.toString(), arc, 0, 0, text);
+      if (typing) {
+        float under = r - 7 * unit;
+        int step = (int) (System.currentTimeMillis() / 250 % 3);
+        for (int i = 0; i < 3; i++) {
+          double a = (i - 1) * 6 * unit / under;
+          dots.setColor(i == step ? 0xff3ea6ff : 0x663ea6ff);
+          canvas.drawCircle(
+              c + under * (float) Math.sin(a), c - under * (float) Math.cos(a), 1.9f * unit, dots);
+        }
+        postInvalidateDelayed(250);
+      }
     } else {
       float base = r + size * .36f;
       float room = (float) Math.toRadians(2 * (half() - 4)) * base;

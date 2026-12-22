@@ -692,7 +692,7 @@ public final class MainActivity extends WatchActivity {
       return;
     }
     if (kind.equals("updateChatAction")) {
-      if (statusDot != null && event.optLong("chat_id") == chat) typing(event);
+      if (headerBand != null && event.optLong("chat_id") == chat) typing(event);
       return;
     }
     if (kind.equals("updateChatFolders")) {
@@ -1783,9 +1783,9 @@ public final class MainActivity extends WatchActivity {
 
   private boolean searching;
   private StatusDot statusDot;
+  private ArcPanel headerBand;
   private long peer;
-  private int presenceState;
-  private final Runnable typingOver = () -> statusDot.show(presenceState);
+  private final Runnable typingOver = () -> headerBand.typing(false);
 
   private void jumpFromSearch(long id) {
     focusMessage = id;
@@ -1799,7 +1799,6 @@ public final class MainActivity extends WatchActivity {
   /** In a private chat the avatar shows whether the other side is online. */
   private void watchPeer(JSONObject info, long target) {
     ui.removeCallbacks(typingOver);
-    presenceState = StatusDot.NONE;
     JSONObject kind = child(info, "type");
     if (!type(kind).matches("chatType(Private|Secret)") || target == selfId) return;
     long uid = kind.optLong("user_id");
@@ -1814,8 +1813,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void presence(JSONObject status) {
-    presenceState = type(status).equals("userStatusOnline") ? StatusDot.ONLINE : StatusDot.OFFLINE;
-    statusDot.show(presenceState);
+    statusDot.show(type(status).equals("userStatusOnline"));
   }
 
   private void typing(JSONObject event) {
@@ -1823,7 +1821,7 @@ public final class MainActivity extends WatchActivity {
     ui.removeCallbacks(typingOver);
     if (type(child(event, "action")).equals("chatActionCancel")) typingOver.run();
     else {
-      statusDot.show(StatusDot.TYPING);
+      headerBand.typing(true);
       ui.postDelayed(typingOver, 6000);
     }
   }
@@ -1876,6 +1874,7 @@ public final class MainActivity extends WatchActivity {
     searching = !query.isEmpty();
     String shortName = shortName();
     ArcPanel header = ArcPanel.chat(this, shortName);
+    headerBand = header;
     header.click(this::options);
     header.setContentDescription("Chat profile");
     FrameLayout head = new FrameLayout(this);
