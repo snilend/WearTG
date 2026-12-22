@@ -1664,6 +1664,11 @@ public final class MainActivity extends WatchActivity {
     ui.postDelayed(tidy, 3_600_000L);
     expire(getCacheDir(), System.currentTimeMillis() - MAX_AGE);
     long own = size(getCacheDir());
+    optimize(Math.max(0, CACHE_LIMIT - own), (int) (MAX_AGE / 1000), 30, r -> {});
+  }
+
+  /** Asks TDLib to delete downloaded files of every kind beyond these limits. */
+  private void optimize(long most, int age, int immune, Consumer<JSONObject> done) {
     JSONArray types = new JSONArray();
     for (String kind :
         new String[] {
@@ -1675,16 +1680,44 @@ public final class MainActivity extends WatchActivity {
         obj(
             "optimizeStorage",
             "size",
-            Math.max(0, CACHE_LIMIT - own),
+            most,
             "ttl",
-            (int) (MAX_AGE / 1000),
+            age,
             "count",
             100000,
             "immunity_delay",
-            30,
+            immune,
             "file_types",
             types),
-        r -> {});
+        done);
+  }
+
+  private void cacheScreen() {
+    screen("Cache", this::menu);
+    TextView sizes = note("…");
+    td.send(
+        obj("getStorageStatisticsFast"),
+        r -> {
+          if (isDestroyed() || type(r).equals("error")) return;
+          sizes.setText(
+              "Files "
+                  + megabytes(r.optLong("files_size") + size(getCacheDir()))
+                  + "\nChat database "
+                  + megabytes(r.optLong("database_size")));
+        });
+    iconTile(
+        R.drawable.trash,
+        0xffe5484d,
+        "Clear now",
+        Color.WHITE,
+        PANEL,
+        () -> {
+          expire(getCacheDir(), Long.MAX_VALUE);
+          optimize(0, 0, 0, r -> {
+            toast(type(r).equals("error") ? "Couldn’t clear" : "Cache cleared");
+            if (!isDestroyed()) onBackPressed();
+          });
+        });
   }
 
   private static String megabytes(long bytes) {
@@ -1741,17 +1774,7 @@ public final class MainActivity extends WatchActivity {
         "Double tap " + quickReaction(),
         null,
         this::quickReactionSetting);
-    TextView storage = note("");
-    td.send(
-        obj("getStorageStatisticsFast"),
-        r -> {
-          if (isDestroyed() || type(r).equals("error")) return;
-          storage.setText(
-              "Cache "
-                  + megabytes(r.optLong("files_size") + size(getCacheDir()))
-                  + " · chat database "
-                  + megabytes(r.optLong("database_size")));
-        });
+    menuRow(R.drawable.trash, 0xffe5484d, "Clear cache", null, this::cacheScreen);
     menuRow(
         R.drawable.refresh,
         0xff34c38f,
