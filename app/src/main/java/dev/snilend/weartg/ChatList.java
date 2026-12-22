@@ -50,7 +50,7 @@ final class ChatList {
     String heading =
         forward != null ? "Forward" : archive ? "Archive" : query.isEmpty() ? "Chats" : query;
     if (parent == null) {
-      a.list.setPadding(a.dp(4), a.dp(60), a.dp(4), a.dp(24));
+      a.list.setPadding(a.dp(4), a.dp(52), a.dp(4), a.dp(24));
       if (a.design != null) {
         a.homeChrome(search, null);
         // The folders are the first item of the list, right above the first chat.
