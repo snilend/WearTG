@@ -157,7 +157,7 @@ final class ChatList {
         });
     a.refresh =
         () -> {
-          if (a.scroll.getScrollY() != 0) return;
+          // Rows change in place, so this is safe however far the list is scrolled.
           a.td.send(
               request,
               r -> {

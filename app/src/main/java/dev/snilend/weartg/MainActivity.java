@@ -66,6 +66,10 @@ public final class MainActivity extends WatchActivity {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    if (ready) {
+      online(true);
+      if (chat == 0) ui.post(changed); // the list may have missed updates while away
+    }
     Updates.visible = true;
     KeyguardManager km = getSystemService(KeyguardManager.class);
     if (!km.isDeviceSecure() || km.isDeviceLocked()) {
@@ -102,6 +106,7 @@ public final class MainActivity extends WatchActivity {
   @Override
   protected void onPause() {
     foreground = false;
+    if (ready) online(false);
     Updates.visible = false;
     if (overlay instanceof WatchPlayer) ((WatchPlayer) overlay).pausePlayback();
     if (voice.recorder.recording()) {
@@ -110,6 +115,14 @@ public final class MainActivity extends WatchActivity {
     }
     voice.stopAudio();
     super.onPause();
+  }
+
+  /** Tells Telegram the app is in use, so it keeps every chat up to date without delay. */
+  void online(boolean value) {
+    if (td != null)
+      td.send(
+          obj("setOption", "name", "online", "value", obj("optionValueBoolean", "value", value)),
+          r -> {});
   }
 
   @Override
@@ -166,6 +179,8 @@ public final class MainActivity extends WatchActivity {
       scroll.post(() -> container.scrollTo(0, y));
       transition(scroll, -1);
       if (thread) conversation.flushPending();
+      // The list underneath is as it was left: read and reply state has moved on since.
+      if (id == 0) ui.post(changed);
     }
   }
 
@@ -350,7 +365,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   ImageButton backMark() {
-    ImageButton b = design.icon(R.drawable.arrow_back, "Back", 24, 0, this::onBackPressed);
+    ImageButton b = design.icon(R.drawable.back_mark, "Back", 24, 0, this::onBackPressed);
     b.setBackground(null);
     b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
     b.setPadding(dp(5), dp(5), dp(5), dp(5));
@@ -728,9 +743,13 @@ public final class MainActivity extends WatchActivity {
     if (chat != 0 && conversation.applyInPlace(kind, event)) return;
     // An open conversation is updated in place; rebuilding it on read/last-message updates made the
     // whole screen flash right after opening a chat (which itself triggers those updates).
-    if (chat != 0 && liveThread && kind.matches("update(ChatLastMessage|ChatReadInbox)")) return;
+    if (chat != 0 && liveThread
+        && kind.matches(
+            "update(ChatLastMessage|ChatReadInbox|ChatPosition|ChatDraftMessage|ChatUnreadMentionCount"
+                + "|ChatIsMarkedAsUnread|ChatNotificationSettings)")) return;
     if (kind.matches(
-        "update(NewMessage|MessageSendSucceeded|MessageSendFailed|DeleteMessages|MessageContent|ChatLastMessage|ChatReadInbox|ChatTitle|ChatPhoto)")) {
+        "update(NewMessage|MessageSendSucceeded|MessageSendFailed|DeleteMessages|MessageContent|ChatLastMessage|ChatReadInbox|ChatTitle|ChatPhoto"
+            + "|ChatPosition|ChatDraftMessage|ChatUnreadMentionCount|ChatIsMarkedAsUnread|ChatNotificationSettings)")) {
       long id = event.optLong("chat_id", child(event, "message").optLong("chat_id"));
       if ((chat == 0 || chat == id) && refresh != null) {
         ui.removeCallbacks(changed);

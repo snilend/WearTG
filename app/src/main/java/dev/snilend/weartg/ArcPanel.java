@@ -54,7 +54,8 @@ final class ArcPanel extends View {
     float textDeg = (float) Math.toDegrees(text.measureText(fit, 0, fit.length()) / base);
     textFrom = -textDeg / 2;
     groupEnd = textDeg / 2 + deg(2);
-    avatarAt = -(textDeg / 2 + deg(18));
+    // Close to the first letter, so the mark leans as the text beside it does.
+    avatarAt = -(textDeg / 2 + deg(12));
   }
 
   ArcPanel(Context c, boolean top, String label) {

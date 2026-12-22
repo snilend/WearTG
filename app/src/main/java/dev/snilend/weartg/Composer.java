@@ -78,7 +78,7 @@ final class Composer {
         };
     a.submitOnEnter(field, go);
     a.list.setPadding(a.dp(14), a.dp(48), a.dp(14), a.dp(84));
-    FrameLayout root = a.band(a.conversation.shortName(), chatFace(), 0, null, null, true, false);
+    FrameLayout root = a.band(a.conversation.shortName(), null, 0, null, null, false, false);
     float edge = 40;
     if (edit == null) {
       orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 40, () -> emojis(reply, edit, new android.text.SpannableStringBuilder(field.getText())));
@@ -391,22 +391,6 @@ final class Composer {
     root.addView(b, lp);
   }
 
-  /** The open chat's avatar, filled in with its photo once known. */
-  FrameLayout chatFace() {
-    FrameLayout face = new FrameLayout(a);
-    face.addView(a.design.avatar(a.title, a.chat, null, 24), a.dp(24), a.dp(24));
-    long target = a.chat;
-    ChatUI style = a.design;
-    String name = a.title;
-    a.td.send(
-        obj("getChat", "chat_id", target),
-        info -> {
-          if (a.isDestroyed() || !a.ready || style != a.design) return;
-          face.removeAllViews();
-          face.addView(style.avatar(name, target, info.optJSONObject("photo"), 24), a.dp(24), a.dp(24));
-        });
-    return face;
-  }
 
   static final int STICKER_COLUMNS = 3, STICKER_PAGE = 18;
 

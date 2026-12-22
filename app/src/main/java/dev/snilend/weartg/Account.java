@@ -200,6 +200,7 @@ final class Account {
           if (a.design != null) a.design.selfId = a.selfId;
         });
         a.cache.tidyStorage();
+        if (a.foreground) a.online(true);
         a.chatList.home();
         return;
       case "authorizationStateClosed":

@@ -1074,11 +1074,9 @@ final class WatchPlayer extends FrameLayout {
         case BACK:
           paint.setStyle(Paint.Style.STROKE);
           paint.setStrokeWidth(3f);
-          path.moveTo(9, 0);
-          path.lineTo(-8, 0);
-          path.moveTo(-1, -7);
-          path.lineTo(-8, 0);
-          path.lineTo(-1, 7);
+          path.moveTo(3, -9);
+          path.lineTo(-3, 0);
+          path.lineTo(3, 9);
           canvas.drawPath(path, paint);
           break;
         case PLAY:
