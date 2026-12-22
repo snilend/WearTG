@@ -57,6 +57,12 @@ final class Telegram {
   private JSONObject react(JSONObject m) {
     Set<String> set = mine.get(m.optLong("id"));
     boolean others = m.optLong("id") == 59;
+    if (m.optLong("id") == 61)
+      try {
+        m.put("interaction_info", obj("messageInteractionInfo", "reactions", obj("messageReactions", "reactions", new JSONArray().put(obj("messageReaction", "type", obj("reactionTypeCustomEmoji", "custom_emoji_id", "1"), "total_count", 2)))));
+        return m;
+      } catch (Exception e) {
+      }
     JSONArray list = new JSONArray();
     if (others) {
       boolean own = set != null && set.contains("👍");
@@ -168,7 +174,7 @@ final class Telegram {
         }
         r = obj("chat", "id", chat, "title", NAMES[i], "unread_count", i == 0 ? 3 : i == 2 ? 7 : 0,
             "type", group(chat) ? obj("chatTypeSupergroup", "supergroup_id", chat) : obj("chatTypePrivate", "user_id", chat),
-            "last_read_outbox_message_id", 55,
+            "last_read_outbox_message_id", 55, "last_read_inbox_message_id", 52,
             "notification_settings", obj("chatNotificationSettings", "mute_for", 0, "use_default_mute_for", true),
             "positions", new JSONArray().put(obj("chatPosition", "list", obj("chatListMain"), "is_pinned", false)),
             "last_message", msg(chat, 61, false, chat, text(LINES[i])),
@@ -203,6 +209,12 @@ final class Telegram {
       case "openChat":
         long typed = chat;
         main.postDelayed(() -> { if (listener != null) listener.accept(obj("updateChatAction", "chat_id", typed, "sender_id", obj("messageSenderUser", "user_id", typed), "action", obj("chatActionTyping"))); }, 8000);
+        break;
+      case "getStorageStatisticsFast":
+        r = obj("storageStatisticsFast", "files_size", 3400000, "database_size", 5100000);
+        break;
+      case "getCustomEmojiStickers":
+        r = obj("stickers", "stickers", new JSONArray().put(obj("sticker", "format", obj("stickerFormatTgs"), "thumbnail", obj("thumbnail", "file", local("a2.jpg")))));
         break;
       case "getMessage":
         JSONArray every = history(chat);

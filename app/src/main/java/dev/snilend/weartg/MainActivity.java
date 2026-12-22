@@ -1323,10 +1323,69 @@ public final class MainActivity extends WatchActivity {
         child(child(m, "interaction_info"), "reactions").optJSONArray("reactions");
     for (int i = 0; reactions != null && i < reactions.length(); i++) {
       JSONObject item = reactions.optJSONObject(i);
-      String emoji = child(item, "type").optString("emoji");
+      String emoji = reactionKey(child(item, "type"));
       if (!emoji.isEmpty()) items.put(emoji, item);
     }
     return items;
+  }
+
+  private static final String CUSTOM = "custom:";
+
+  /** A standard reaction is its emoji; a custom one is its id behind a prefix. */
+  private static String reactionKey(JSONObject type) {
+    if (type(type).equals("reactionTypeCustomEmoji")) return CUSTOM + type.optString("custom_emoji_id");
+    return type.optString("emoji");
+  }
+
+  private static JSONObject reactionType(String key) {
+    return key.startsWith(CUSTOM)
+        ? obj("reactionTypeCustomEmoji", "custom_emoji_id", key.substring(CUSTOM.length()))
+        : obj("reactionTypeEmoji", "emoji", key);
+  }
+
+  private final Map<String, JSONObject> customStickers = new HashMap<>();
+
+  /** Shows the still picture of a custom emoji once Telegram has described it. */
+  private void customEmoji(ImageView into, String key, int size) {
+    Consumer<JSONObject> show =
+        sticker -> {
+          JSONObject file =
+              type(child(sticker, "format")).equals("stickerFormatWebp")
+                  ? sticker.optJSONObject("sticker")
+                  : child(sticker, "thumbnail").optJSONObject("file");
+          if (images != null && MediaItem.valid(file)) images.load(into, file, size);
+        };
+    JSONObject known = customStickers.get(key);
+    if (known != null) {
+      show.accept(known);
+      return;
+    }
+    td.send(
+        obj("getCustomEmojiStickers", "custom_emoji_ids", new JSONArray().put(key.substring(CUSTOM.length()))),
+        r -> {
+          JSONArray found = r.optJSONArray("stickers");
+          JSONObject sticker = found == null ? null : found.optJSONObject(0);
+          if (isDestroyed() || sticker == null) return;
+          customStickers.put(key, sticker);
+          show.accept(sticker);
+        });
+  }
+
+  /** A round button carrying one reaction, standard or custom. */
+  private View reactionChip(String key, int size) {
+    FrameLayout chip = new FrameLayout(this);
+    if (key.startsWith(CUSTOM)) {
+      ImageView image = new ImageView(this);
+      chip.addView(image, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
+      customEmoji(image, key, dp(28));
+    } else {
+      TextView face = new TextView(this);
+      face.setText(key);
+      Ui.size(face, size);
+      face.setGravity(Gravity.CENTER);
+      chip.addView(face, -1, -1);
+    }
+    return chip;
   }
 
   /** Tap: the quick reaction first, then the other reactions this message accepts. */
@@ -1354,7 +1413,7 @@ public final class MainActivity extends WatchActivity {
       JSONArray items = available.optJSONArray(group);
       for (int i = 0; items != null && i < items.length(); i++) {
         JSONObject item = items.optJSONObject(i);
-        String emoji = child(item, "type").optString("emoji");
+        String emoji = reactionKey(child(item, "type"));
         if (!emoji.isEmpty()
             && (premium || !item.optBoolean("needs_premium"))
             && !offered.contains(emoji)) offered.add(emoji);
@@ -1366,7 +1425,7 @@ public final class MainActivity extends WatchActivity {
       note("Reactions are off here");
       return;
     }
-    Map<String, TextView> chips = new LinkedHashMap<>();
+    Map<String, View> chips = new LinkedHashMap<>();
     LinearLayout row = null;
     for (int n = 0; n < offered.size() && n < 24; n++) {
       if (n % 3 == 0) {
@@ -1377,10 +1436,7 @@ public final class MainActivity extends WatchActivity {
         list.addView(row, rp);
       }
       String emoji = offered.get(n);
-      TextView chip = new TextView(this);
-      chip.setText(emoji);
-      Ui.size(chip, 24);
-      chip.setGravity(Gravity.CENTER);
+      View chip = reactionChip(emoji, 24);
       JSONObject known = mineNow.get(emoji);
       outline(chip, emoji, known != null && known.optBoolean("is_chosen"));
       chips.put(emoji, chip);
@@ -1415,7 +1471,7 @@ public final class MainActivity extends WatchActivity {
   };
 
   /** A reaction the account has left is ringed. */
-  private void outline(TextView chip, String emoji, boolean chosen) {
+  private void outline(View chip, String emoji, boolean chosen) {
     GradientDrawable g = new GradientDrawable();
     g.setShape(GradientDrawable.OVAL);
     g.setColor(chosen ? 0xff123a5e : 0xff2c2c31);
@@ -1436,7 +1492,7 @@ public final class MainActivity extends WatchActivity {
             "message_id",
             message,
             "reaction_type",
-            obj("reactionTypeEmoji", "emoji", emoji));
+            reactionType(emoji));
     if (add)
       try {
         request.put("update_recent_reactions", true);
@@ -1483,10 +1539,7 @@ public final class MainActivity extends WatchActivity {
         list.addView(row, rp);
       }
       String emoji = COMMON_REACTIONS[n];
-      TextView chip = new TextView(this);
-      chip.setText(emoji);
-      Ui.size(chip, 24);
-      chip.setGravity(Gravity.CENTER);
+      View chip = reactionChip(emoji, 24);
       outline(chip, emoji, emoji.equals(current));
       chip.setOnClickListener(
           v -> {
@@ -1560,14 +1613,23 @@ public final class MainActivity extends WatchActivity {
       String emoji = ordered.get(n).getKey();
       boolean chosen = ordered.get(n).getValue().optBoolean("is_chosen");
       int count = ordered.get(n).getValue().optInt("total_count");
-      TextView pill = design.text(count > 1 ? emoji + count : emoji, 9, Color.WHITE, chosen);
+      boolean custom = emoji.startsWith(CUSTOM);
+      LinearLayout pill = design.line(false);
+      pill.setGravity(Gravity.CENTER_VERTICAL);
       pill.setPadding(dp(3), 0, dp(3), 0);
+      int ink = chosen && out ? 0xff0a5a99 : Color.WHITE;
+      if (custom) {
+        ImageView image = new ImageView(this);
+        pill.addView(image, dp(12), dp(12));
+        customEmoji(image, emoji, dp(12));
+      }
+      String label = (custom ? "" : emoji) + (count > 1 ? count : "");
+      if (!label.isEmpty()) pill.addView(design.text(label, 9, ink, chosen), -2, -2);
       GradientDrawable shape = new GradientDrawable();
       shape.setCornerRadius(dp(8));
       shape.setColor(chosen ? (out ? 0xffffffff : 0xff189af7) : 0x2affffff);
-      pill.setTextColor(chosen && out ? 0xff0a5a99 : Color.WHITE);
       pill.setBackground(shape);
-      pill.setContentDescription(emoji + (chosen ? ", yours" : ""));
+      pill.setContentDescription((custom ? "custom reaction" : emoji) + (chosen ? ", yours" : ""));
       pill.setOnClickListener(
           v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
@@ -1598,6 +1660,9 @@ public final class MainActivity extends WatchActivity {
     tidyPending = false;
     ui.removeCallbacks(tidy);
     if (td == null) return;
+    // And again while the app stays open.
+    ui.postDelayed(tidy, 3_600_000L);
+    expire(getCacheDir(), System.currentTimeMillis() - MAX_AGE);
     long own = size(getCacheDir());
     JSONArray types = new JSONArray();
     for (String kind :
@@ -1612,7 +1677,7 @@ public final class MainActivity extends WatchActivity {
             "size",
             Math.max(0, CACHE_LIMIT - own),
             "ttl",
-            30 * 86400,
+            (int) (MAX_AGE / 1000),
             "count",
             100000,
             "immunity_delay",
@@ -1620,6 +1685,21 @@ public final class MainActivity extends WatchActivity {
             "file_types",
             types),
         r -> {});
+  }
+
+  private static String megabytes(long bytes) {
+    return String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0);
+  }
+
+  private static final long MAX_AGE = 12 * 3_600_000L;
+
+  private void expire(java.io.File file, long before) {
+    if (file.isFile()) {
+      if (file.lastModified() < before && !file.equals(reviewDraft)) file.delete();
+      return;
+    }
+    java.io.File[] inside = file.listFiles();
+    if (inside != null) for (java.io.File f : inside) expire(f, before);
   }
 
   private static long size(java.io.File file) {
@@ -1661,6 +1741,17 @@ public final class MainActivity extends WatchActivity {
         "Double tap " + quickReaction(),
         null,
         this::quickReactionSetting);
+    TextView storage = note("");
+    td.send(
+        obj("getStorageStatisticsFast"),
+        r -> {
+          if (isDestroyed() || type(r).equals("error")) return;
+          storage.setText(
+              "Cache "
+                  + megabytes(r.optLong("files_size") + size(getCacheDir()))
+                  + " · chat database "
+                  + megabytes(r.optLong("database_size")));
+        });
     menuRow(
         R.drawable.refresh,
         0xff34c38f,
@@ -1725,6 +1816,7 @@ public final class MainActivity extends WatchActivity {
     title = id == selfId && selfId != 0 ? "Saved Messages" : name;
     replyId = 0;
     td.send(obj("openChat", "chat_id", chat), r -> {});
+    openedNow = true;
     renderHistory(0, "");
   }
 
@@ -1779,6 +1871,47 @@ public final class MainActivity extends WatchActivity {
     if (chat <= 0 || chat == selfId) return title;
     String first = title.trim().split("\\s+")[0];
     return first.codePoints().anyMatch(Character::isLetterOrDigit) ? first : title;
+  }
+
+  private static final int UNREAD_MOST = 60;
+  private boolean openedNow;
+  private long unreadAfter;
+  private View unreadRow;
+
+  /** Loads back to the last message already read, so the chat can open on the first new one. */
+  private void collect(JSONArray all, long from, int token, Consumer<JSONObject> done) {
+    td.send(
+        obj("getChatHistory", "chat_id", chat, "from_message_id", from, "offset", 0, "limit", 30, "only_local", false),
+        r -> {
+          if (token != page || isDestroyed()) return;
+          JSONArray got = r.optJSONArray("messages");
+          long oldest = from;
+          for (int i = 0; got != null && i < got.length(); i++) {
+            JSONObject m = got.optJSONObject(i);
+            if (m == null || m.optLong("id") == from) continue;
+            all.put(m);
+            oldest = m.optLong("id");
+          }
+          if (oldest == from || oldest <= unreadAfter || all.length() >= UNREAD_MOST)
+            done.accept(obj("messages", "messages", all));
+          else collect(all, oldest, token, done);
+        });
+  }
+
+  private View newLine() {
+    LinearLayout line = design.line(false);
+    line.setGravity(Gravity.CENTER);
+    for (int side = 0; side < 2; side++) {
+      View rule = new View(this);
+      rule.setBackgroundColor(0x6643b1ff);
+      line.addView(rule, new LinearLayout.LayoutParams(dp(36), Math.max(1, dp(1))));
+      if (side == 0) {
+        TextView word = design.text("New", 10, ChatUI.ACCENT, true);
+        word.setPadding(dp(8), dp(2), dp(8), dp(2));
+        line.addView(word, -2, -2);
+      }
+    }
+    return line;
   }
 
   private boolean searching;
@@ -1972,6 +2105,7 @@ public final class MainActivity extends WatchActivity {
     rowMessages.clear();
     clocks.clear();
     readUpTo = 0;
+    unreadRow = null;
     composerView = null;
     boolean[] network = {!live};
     Runnable[] fetch = new Runnable[1];
@@ -1989,6 +2123,8 @@ public final class MainActivity extends WatchActivity {
           JSONArray unseen = new JSONArray();
           for (int i = count - 1; i >= 0; i--) {
             JSONObject m = messages.optJSONObject(i);
+            if (m != null && unreadAfter != 0 && unreadRow == null && !m.optBoolean("is_outgoing")
+                && m.optLong("id") > unreadAfter) add(unreadRow = newLine());
             if (m != null && (focus != 0 || m.optLong("id") != before)) add(messageRow(m));
             if (live && m != null && !m.optBoolean("is_outgoing") && unseen.length() < 50)
               unseen.put(m.optLong("id"));
@@ -2009,7 +2145,13 @@ public final class MainActivity extends WatchActivity {
                     public boolean onPreDraw() {
                       current.getViewTreeObserver().removeOnPreDrawListener(this);
                       View target = focus == 0 ? null : rows.get(focus);
-                      if (target != null && current == scroll) reveal(target, false);
+                      View marker = unreadRow;
+                      if (marker != null && current == scroll) {
+                        // The first new message sits just under the header.
+                        Rect at = new Rect(0, 0, marker.getWidth(), marker.getHeight());
+                        ((ViewGroup) current.getChildAt(0)).offsetDescendantRectToMyCoords(marker, at);
+                        current.scrollTo(0, Math.max(0, at.top - dp(52)));
+                      } else if (target != null && current == scroll) reveal(target, false);
                       else current.scrollTo(0, current.getChildAt(0).getHeight());
                       if (live && count > 0 && current == scroll) {
                         HistoryLoader loader =
@@ -2045,7 +2187,22 @@ public final class MainActivity extends WatchActivity {
                     "only_local",
                     !network[0]),
                 handler);
-    fetch[0].run();
+    boolean first = openedNow;
+    openedNow = false;
+    unreadAfter = 0;
+    int token = page;
+    if (live && first)
+      td.send(
+          obj("getChat", "chat_id", target),
+          info -> {
+            if (token != page || isDestroyed()) return;
+            if (info.optInt("unread_count") > 0) {
+              unreadAfter = info.optLong("last_read_inbox_message_id");
+              network[0] = true;
+              collect(new JSONArray(), 0, token, handler);
+            } else fetch[0].run();
+          });
+    else fetch[0].run();
     if (live)
       refresh =
           () -> {
