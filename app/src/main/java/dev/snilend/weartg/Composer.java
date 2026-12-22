@@ -33,7 +33,7 @@ final class Composer {
             draft,
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
             true);
-    field.setMinHeight(a.dp(128));
+    field.setMinHeight(a.dp(116));
     field.setMaxLines(8);
     field.setGravity(Gravity.TOP | Gravity.START);
     field.setPadding(a.dp(20), a.dp(16), a.dp(20), a.dp(16));
@@ -77,17 +77,15 @@ final class Composer {
           else a.send(reply, text);
         };
     a.submitOnEnter(field, go);
-    a.list.setPadding(a.dp(14), a.dp(50), a.dp(14), a.dp(74));
+    a.list.setPadding(a.dp(14), a.dp(48), a.dp(14), a.dp(84));
     FrameLayout root = a.band(a.conversation.shortName(), chatFace(), 0, null, null, true, false);
-    float edge = ArcPanel.BOTTOM_HALF + 20;
+    float edge = 40;
     if (edit == null) {
-      orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 28, () -> emojis(reply, edit, new android.text.SpannableStringBuilder(field.getText())));
-      orbitButton(root, R.drawable.mic, "Voice note", 0xff2c2c31, edge, 28, () -> a.voice.voice(reply));
+      orbitButton(root, R.drawable.emoji, "Emoji", 0xff2c2c31, -edge, 40, () -> emojis(reply, edit, new android.text.SpannableStringBuilder(field.getText())));
+      orbitButton(root, R.drawable.mic, "Voice note", 0xff2c2c31, edge, 40, () -> a.voice.voice(reply));
     }
     orbitButton(
-        root, edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, 0, 34, go);
-    View send = root.getChildAt(root.getChildCount() - 1);
-    ((FrameLayout.LayoutParams) send.getLayoutParams()).topMargin -= a.dp(7);
+        root, edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, 0, 48, go);
   }
 
   ArcPanel messageBand;
@@ -376,7 +374,17 @@ final class Composer {
     g.setStroke(a.dp(2), 0xff000000);
     b.setBackground(g);
     b.setPadding(a.dp(size / 4), a.dp(size / 4), a.dp(size / 4), a.dp(size / 4));
-    PointF at = ArcPanel.at(a, false, degrees);
+    // Each disc keeps the same small gap from the bezel, whatever its size.
+    float screen =
+        Math.min(
+                a.getResources().getDisplayMetrics().widthPixels,
+                a.getResources().getDisplayMetrics().heightPixels)
+            * .5f;
+    float orbit = screen - a.dp(size) / 2f - a.dp(7);
+    PointF at =
+        new PointF(
+            screen + orbit * (float) Math.sin(Math.toRadians(degrees)),
+            screen + orbit * (float) Math.cos(Math.toRadians(degrees)));
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(a.dp(size), a.dp(size), Gravity.TOP | Gravity.START);
     lp.leftMargin = Math.round(at.x - a.dp(size) / 2f);
     lp.topMargin = Math.round(at.y - a.dp(size) / 2f);

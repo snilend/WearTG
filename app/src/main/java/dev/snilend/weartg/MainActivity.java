@@ -334,6 +334,7 @@ public final class MainActivity extends WatchActivity {
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.TOP | Gravity.START);
       lp.leftMargin = Math.round(at.x - dp(side) / 2f);
       lp.topMargin = Math.round(at.y - dp(side) / 2f);
+      if (plain) mark.setRotation(title.avatarDegrees());
       root.addView(mark, lp);
     }
     if (action != 0) {
@@ -349,7 +350,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   ImageButton backMark() {
-    ImageButton b = design.icon(R.drawable.back, "Back", 24, 0, this::onBackPressed);
+    ImageButton b = design.icon(R.drawable.arrow_back, "Back", 24, 0, this::onBackPressed);
     b.setBackground(null);
     b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
     b.setPadding(dp(5), dp(5), dp(5), dp(5));
@@ -602,13 +603,13 @@ public final class MainActivity extends WatchActivity {
         };
     field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
     add(field);
-    ImageButton lens = design.icon(R.drawable.search, "Search", 40, 0xff189af7, go);
+    ImageButton lens = design.icon(R.drawable.search, "Search", 56, 0xff189af7, go);
     GradientDrawable g = new GradientDrawable();
     g.setShape(GradientDrawable.OVAL);
     g.setColor(0xff189af7);
     lens.setBackground(g);
-    lens.setPadding(dp(8), dp(8), dp(8), dp(8));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
+    lens.setPadding(dp(14), dp(14), dp(14), dp(14));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(56));
     lp.gravity = Gravity.CENTER_HORIZONTAL;
     lp.topMargin = dp(6);
     list.addView(lens, lp);

@@ -35,22 +35,56 @@ final class Attachments {
     }
   }
 
+  /** A location fills the round screen; its details and one action float along the bottom. */
+  private MapCard mapPage(Runnable back, JSONObject where) {
+    a.screen("Location", back);
+    MapCard map = new MapCard(a, where);
+    ((android.widget.FrameLayout) MainActivity.contentOf(a.scroll))
+        .addView(map, 0, new android.widget.FrameLayout.LayoutParams(-1, -1));
+    return map;
+  }
+
+  private TextView mapNote(String text) {
+    TextView note = a.design.text(text, 12, Color.WHITE, false);
+    note.setSingleLine(false);
+    note.setMaxLines(2);
+    note.setGravity(android.view.Gravity.CENTER);
+    note.setMaxWidth(a.dp(150));
+    note.setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4));
+    note.setBackground(a.design.shape(0xe6000000, 14));
+    android.widget.FrameLayout.LayoutParams lp =
+        new android.widget.FrameLayout.LayoutParams(
+            -2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+    lp.bottomMargin = a.dp(62);
+    ((android.widget.FrameLayout) MainActivity.contentOf(a.scroll)).addView(note, lp);
+    return note;
+  }
+
+  private void mapAction(int icon, String name, int color, Runnable run) {
+    ImageButton button = a.design.icon(icon, name, 48, color, run);
+    GradientDrawable disc = new GradientDrawable();
+    disc.setShape(GradientDrawable.OVAL);
+    disc.setColor(color);
+    button.setBackground(disc);
+    button.setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12));
+    android.widget.FrameLayout.LayoutParams lp =
+        new android.widget.FrameLayout.LayoutParams(
+            a.dp(48), a.dp(48), android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+    lp.bottomMargin = a.dp(8);
+    ((android.widget.FrameLayout) MainActivity.contentOf(a.scroll)).addView(button, lp);
+  }
+
   void locationScreen(JSONObject m) {
     JSONObject content = child(m, "content");
     JSONObject where = locationOf(content);
-    a.screen("Location", a::latest);
     if (where == null) return;
-    MapCard map = new MapCard(a, where);
-    map.setBackground(a.design.shape(0xff1f2429, 20));
-    map.setClipToOutline(true);
-    a.list.addView(map, new LinearLayout.LayoutParams(-1, a.dp(130)));
-    if (type(content).equals("messageVenue")) {
-      JSONObject venue = child(content, "venue");
-      a.label(venue.optString("title"), 16, Color.WHITE);
-      if (!venue.optString("address").isEmpty()) a.note(venue.optString("address"));
-    }
-    a.note(String.format(Locale.ROOT, "%.5f, %.5f", where.optDouble("latitude"), where.optDouble("longitude")));
-    a.button("Message actions", () -> a.conversation.actions(m));
+    mapPage(a::latest, where);
+    String venue = child(content, "venue").optString("title");
+    mapNote(
+        venue.isEmpty()
+            ? String.format(Locale.ROOT, "%.5f, %.5f", where.optDouble("latitude"), where.optDouble("longitude"))
+            : venue);
+    mapAction(R.drawable.more, "Message actions", 0xff3a3a40, () -> a.conversation.actions(m));
   }
 
   static final long MAX_FILE = 20L << 20;
@@ -311,23 +345,18 @@ final class Attachments {
                   LOCATION_PERMISSION));
       return;
     }
-    TextView status = a.note("Finding your position…");
-    android.widget.ProgressBar busy = new android.widget.ProgressBar(a);
-    busy.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(SKY));
-    View cover = new View(a);
+    MapCard map = mapPage(this::attachments, new JSONObject());
+    map.pinned(false);
+    TextView status = mapNote("Finding your position…");
+    android.widget.FrameLayout root = (android.widget.FrameLayout) MainActivity.contentOf(a.scroll);
+    // A spinner over the map takes every touch until there is something to act on.
+    android.widget.FrameLayout cover = new android.widget.FrameLayout(a);
     cover.setClickable(true);
     cover.setLongClickable(true);
-    android.widget.FrameLayout root = (android.widget.FrameLayout) MainActivity.contentOf(a.scroll);
-    LinearLayout.LayoutParams spin = new LinearLayout.LayoutParams(a.dp(40), a.dp(40));
-    spin.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-    spin.topMargin = a.dp(14);
-    a.list.addView(busy, spin);
+    Spinner busy = new Spinner(a);
+    cover.addView(busy, new android.widget.FrameLayout.LayoutParams(a.dp(40), a.dp(40), android.view.Gravity.CENTER));
     root.addView(cover, -1, -1);
-    Runnable settled =
-        () -> {
-          root.removeView(cover);
-          a.list.removeView(busy);
-        };
+    Runnable settled = () -> root.removeView(cover);
     android.location.LocationManager places = a.getSystemService(android.location.LocationManager.class);
     List<String> providers = new ArrayList<>();
     for (String each : new String[] {"fused", "gps", "network"})
@@ -348,8 +377,11 @@ final class Attachments {
           locating = null;
           if (token != a.page) return;
           settled.run();
-          status.setText("No position yet. Try again near a window or outdoors.");
-          a.button("Try again", this::shareLocation);
+          status.setText("No position yet. Try near a window.");
+          mapAction(R.drawable.refresh, "Try again", 0xff3a3a40, () -> {
+            a.replacePage = true;
+            shareLocation();
+          });
         },
         30_000);
     // Ask every source at once: whichever answers first wins. A single one can stay silent.
@@ -360,31 +392,17 @@ final class Attachments {
           signal.cancel();
           if (token != a.page || a.isDestroyed()) return;
           settled.run();
-          status.setText(
-              String.format(
-                  Locale.ROOT,
-                  "%.5f, %.5f\n± %d m",
-                  found.getLatitude(),
-                  found.getLongitude(),
-                  Math.round(found.getAccuracy())));
-          a.iconTile(
+          map.pinned(true);
+          status.setText("Accurate to " + Math.round(found.getAccuracy()) + " m");
+          mapAction(
               R.drawable.send,
-              0xff189af7,
               "Send",
-              SKY,
-              INK,
+              0xff189af7,
               () ->
                   a.send(
                       reply,
                       Requests.location(
                           found.getLatitude(), found.getLongitude(), found.getAccuracy())));
-          JSONObject spot = obj("location", "latitude", found.getLatitude(), "longitude", found.getLongitude());
-          MapCard map = new MapCard(a, spot);
-          map.setBackground(a.design.shape(0xff1f2429, 20));
-          map.setClipToOutline(true);
-          LinearLayout.LayoutParams card = new LinearLayout.LayoutParams(-1, a.dp(90));
-          card.topMargin = a.dp(2);
-          a.list.addView(map, card);
         };
     try {
       for (String provider : providers)
