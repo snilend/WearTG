@@ -1771,7 +1771,7 @@ public final class MainActivity extends WatchActivity {
     menuRow(
         R.drawable.emoji,
         0xff9b6cf0,
-        "Double tap " + quickReaction(),
+        "Double tap",
         null,
         this::quickReactionSetting);
     menuRow(R.drawable.trash, 0xffe5484d, "Clear cache", null, this::cacheScreen);
