@@ -810,10 +810,11 @@ final class Conversation {
     }
     JSONObject where = Attachments.locationOf(content);
     if (where != null) {
-      ImageView map = new ImageView(a);
-      a.attachments.placeholder(map, a.design.mediaMask(0xff2a2a2e, out));
-      map.setContentDescription("Location");
-      bubble.addView(map, a.dp(out ? 168 : 160), a.dp(88));
+      int wide = out ? 164 : 156;
+      MapCard map = new MapCard(a, a.td, a.images, a.chat, where, wide, 100);
+      map.setBackground(a.design.mediaMask(0xff24282c, out));
+      map.setClipToOutline(true);
+      bubble.addView(map, a.dp(wide), a.dp(100));
       mediaAt = bubble.getChildCount() - 1;
       map.setOnClickListener(v -> a.attachments.locationScreen(m));
       map.setOnLongClickListener(v -> bubble.performLongClick());
@@ -903,7 +904,7 @@ final class Conversation {
         media != null && media.kind == MediaItem.Kind.ROUND
             ? a.dp(98)
             : media != null && media.kind != MediaItem.Kind.AUDIO
-                ? a.dp(out ? 164 : 156)
+                ? a.dp(ChatUI.mediaSize(media, out)[0] + 6)
                 : ViewGroup.LayoutParams.WRAP_CONTENT;
     wrap.addView(bubble, new LinearLayout.LayoutParams(width, -2));
     WatchScroll.module(wrap, bubble);

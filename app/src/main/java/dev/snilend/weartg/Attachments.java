@@ -35,25 +35,15 @@ final class Attachments {
     }
   }
 
-  /** A neutral grey tile with a pin, used instead of a map picture. */
-  void placeholder(ImageView view, android.graphics.drawable.Drawable background) {
-    view.setBackground(background);
-    view.setClipToOutline(true);
-    view.setImageResource(R.drawable.place);
-    view.setColorFilter(0xff8a8a93);
-    view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-    view.setPadding(a.dp(24), a.dp(14), a.dp(24), a.dp(14));
-  }
-
   void locationScreen(JSONObject m) {
     JSONObject content = child(m, "content");
     JSONObject where = locationOf(content);
     a.screen("Location", a::latest);
     if (where == null) return;
-    ImageView map = new ImageView(a);
-    placeholder(map, a.design.shape(0xff2a2a2e, 13));
-    map.setContentDescription("Location");
-    a.list.addView(map, new LinearLayout.LayoutParams(-1, a.dp(96)));
+    MapCard map = new MapCard(a, a.td, a.images, a.chat, where, 200, 130);
+    map.setBackground(a.design.shape(0xff24282c, 20));
+    map.setClipToOutline(true);
+    a.list.addView(map, new LinearLayout.LayoutParams(-1, a.dp(130)));
     if (type(content).equals("messageVenue")) {
       JSONObject venue = child(content, "venue");
       a.label(venue.optString("title"), 16, Color.WHITE);
@@ -322,6 +312,22 @@ final class Attachments {
       return;
     }
     TextView status = a.note("Finding your position…");
+    android.widget.ProgressBar busy = new android.widget.ProgressBar(a);
+    busy.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(SKY));
+    View cover = new View(a);
+    cover.setClickable(true);
+    cover.setLongClickable(true);
+    android.widget.FrameLayout root = (android.widget.FrameLayout) MainActivity.contentOf(a.scroll);
+    LinearLayout.LayoutParams spin = new LinearLayout.LayoutParams(a.dp(40), a.dp(40));
+    spin.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+    spin.topMargin = a.dp(14);
+    a.list.addView(busy, spin);
+    root.addView(cover, -1, -1);
+    Runnable settled =
+        () -> {
+          root.removeView(cover);
+          a.list.removeView(busy);
+        };
     android.location.LocationManager places = a.getSystemService(android.location.LocationManager.class);
     List<String> providers = new ArrayList<>();
     for (String each : new String[] {"fused", "gps", "network"})
@@ -341,6 +347,7 @@ final class Attachments {
           signal.cancel();
           locating = null;
           if (token != a.page) return;
+          settled.run();
           status.setText("No position yet. Try again near a window or outdoors.");
           a.button("Try again", this::shareLocation);
         },
@@ -352,6 +359,7 @@ final class Attachments {
           locating = null;
           signal.cancel();
           if (token != a.page || a.isDestroyed()) return;
+          settled.run();
           status.setText(
               String.format(
                   Locale.ROOT,
@@ -370,11 +378,19 @@ final class Attachments {
                       reply,
                       Requests.location(
                           found.getLatitude(), found.getLongitude(), found.getAccuracy())));
+          JSONObject spot = obj("location", "latitude", found.getLatitude(), "longitude", found.getLongitude());
+          MapCard map = new MapCard(a, a.td, a.images, a.chat, spot, 200, 90);
+          map.setBackground(a.design.shape(0xff24282c, 20));
+          map.setClipToOutline(true);
+          LinearLayout.LayoutParams card = new LinearLayout.LayoutParams(-1, a.dp(90));
+          card.topMargin = a.dp(2);
+          a.list.addView(map, card);
         };
     try {
       for (String provider : providers)
         places.getCurrentLocation(provider, signal, a.getMainExecutor(), answered::accept);
     } catch (SecurityException refused) {
+      settled.run();
       status.setText("Location permission was refused.");
     }
   }

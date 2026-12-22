@@ -19,6 +19,17 @@ final class MediaItem {
   final int duration;
   final boolean spoiler;
 
+  /** Pixel size of the picture, zero when unknown; artist or file name for music. */
+  int width, height;
+  String subtitle = "";
+  boolean voice;
+
+  private MediaItem shaped(JSONObject dimensions) {
+    width = dimensions.optInt("width");
+    height = dimensions.optInt("height");
+    return this;
+  }
+
   private MediaItem(
       Kind kind, JSONObject file, JSONObject thumb, String label, int seconds, boolean spoiler) {
     this.kind = kind;
@@ -66,9 +77,11 @@ final class MediaItem {
       case "messagePhoto":
         JSONObject photo = child(body, "photo");
         JSONObject full = photo(photo, 1600);
-        return full == null
-            ? null
-            : new MediaItem(Kind.PHOTO, full, photo(photo, 240), "Photo", 0, spoiler);
+        if (full == null) return null;
+        MediaItem picture = new MediaItem(Kind.PHOTO, full, photo(photo, 240), "Photo", 0, spoiler);
+        JSONArray sizes = photo.optJSONArray("sizes");
+        JSONObject largest = sizes == null ? null : sizes.optJSONObject(sizes.length() - 1);
+        return largest == null ? picture : picture.shaped(largest);
       case "messageVideo":
         data = child(body, "video");
         key = "video";
@@ -124,6 +137,9 @@ final class MediaItem {
         child(data, key.equals("audio") ? "album_cover_thumbnail" : "thumbnail")
             .optJSONObject("file");
     if (!valid(thumb)) thumb = photo(child(body, "cover"), 240);
-    return new MediaItem(kind, file, thumb, label, data.optInt("duration"), spoiler);
+    MediaItem item = new MediaItem(kind, file, thumb, label, data.optInt("duration"), spoiler);
+    item.voice = type(body).equals("messageVoiceNote");
+    item.subtitle = data.optString(data.optString("performer").isEmpty() ? "file_name" : "performer");
+    return item.shaped(data.optInt("width") > 0 ? data : child(data, "thumbnail"));
   }
 }

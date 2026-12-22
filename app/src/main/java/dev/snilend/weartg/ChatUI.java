@@ -286,6 +286,67 @@ final class ChatUI {
     }
   }
 
+  /**
+   * Picture size inside its bubble, in design units: the picture's own proportions, held within
+   * what a round screen can show. Very tall or wide pictures are cropped at the limit.
+   */
+  static int[] mediaSize(MediaItem media, boolean out) {
+    int widest = out ? 158 : 150, tallest = 150, narrowest = 100;
+    float ratio = media.width > 0 && media.height > 0 ? media.width / (float) media.height : 1.6f;
+    int w = widest, h = Math.round(w / ratio);
+    if (h > tallest) {
+      h = tallest;
+      w = Math.max(narrowest, Math.round(h * ratio));
+    }
+    return new int[] {w, Math.max(64, h)};
+  }
+
+  /** Music: a cover with the title and artist, so it cannot be mistaken for a voice message. */
+  private void music(LinearLayout b, MediaItem media, Runnable open) {
+    LinearLayout row = line(false);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(d(2), d(2), d(6), d(2));
+    FrameLayout cover = new FrameLayout(c);
+    cover.setBackground(
+        new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, new int[] {0xffffa24b, 0xffd8436f}) {
+          {
+            setCornerRadius(d(10));
+          }
+        });
+    cover.setClipToOutline(true);
+    TextView note = text("♫", 20, Color.WHITE, true);
+    note.setGravity(Gravity.CENTER);
+    cover.addView(note, -1, -1);
+    if (MediaItem.valid(media.thumbnail)) {
+      ImageView art = new ImageView(c);
+      art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      cover.addView(art, -1, -1);
+      images.load(art, media.thumbnail, d(40));
+    }
+    row.addView(cover, d(40), d(40));
+    LinearLayout column = line(true);
+    column.setPadding(d(8), 0, 0, 0);
+    TextView title = text(media.label, 12, Color.WHITE, true);
+    title.setMaxWidth(d(100));
+    column.addView(title, -2, -2);
+    String time =
+        media.duration > 0
+            ? String.format(Locale.ROOT, "%d:%02d", media.duration / 60, media.duration % 60)
+            : "";
+    String under = media.subtitle + (media.subtitle.isEmpty() || time.isEmpty() ? "" : " · ") + time;
+    if (!under.isEmpty()) {
+      TextView detail = text(under, 10, 0xb3ffffff, false);
+      detail.setMaxWidth(d(100));
+      column.addView(detail, -2, -2);
+    }
+    row.addView(column, -2, -2);
+    row.setContentDescription("Play " + media.label);
+    row.setOnClickListener(v -> open.run());
+    row.setOnLongClickListener(v -> b.performLongClick());
+    b.addView(row, -2, -2);
+  }
+
   /** Marks how much of a voice bubble's waveform has been heard; negative when not playing. */
   void progress(View wave, float fraction) {
     if (!(wave instanceof Wave)) return;
@@ -313,7 +374,7 @@ final class ChatUI {
         media.duration > 0
             ? String.format(Locale.ROOT, "%d:%02d", media.duration / 60, media.duration % 60)
             : "";
-    boolean note = media.label.toLowerCase(Locale.ROOT).startsWith("voice");
+    boolean note = media.voice;
     column.addView(text(note ? time : media.label + (time.isEmpty() ? "" : " · " + time), 10, 0xd9ffffff, false), -2, -2);
     row.addView(column, -2, -2);
     row.setContentDescription("Play " + media.label);
@@ -324,7 +385,8 @@ final class ChatUI {
 
   void preview(LinearLayout b, MediaItem media, boolean out, Runnable open) {
     if (media.kind == MediaItem.Kind.AUDIO && !media.spoiler) {
-      voice(b, media, open);
+      if (media.voice) voice(b, media, open);
+      else music(b, media, open);
       return;
     }
     boolean audio = media.kind == MediaItem.Kind.AUDIO, photo = media.kind == MediaItem.Kind.PHOTO;
@@ -334,7 +396,8 @@ final class ChatUI {
     frame.setClipToOutline(true);
     b.addView(
         frame,
-        new LinearLayout.LayoutParams(round ? d(92) : -1, d(audio ? 45 : round ? 92 : 78)));
+        new LinearLayout.LayoutParams(
+            round ? d(92) : -1, d(audio ? 45 : round ? 92 : mediaSize(media, out)[1])));
     ImageView im = new ImageView(c);
     im.setScaleType(ImageView.ScaleType.CENTER_CROP);
     frame.addView(im, -1, -1);

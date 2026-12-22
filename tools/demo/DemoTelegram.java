@@ -131,10 +131,12 @@ final class Telegram {
     JSONObject note = obj("messageVideoNote", "video_note", obj("videoNote", "duration", 5, "video", local("tone.wav"), "thumbnail", obj("thumbnail", "file", local("hill.jpg"))));
     JSONObject place = obj("messageLocation", "location", obj("location", "latitude", 46.52, "longitude", 7.95));
     String[] words = {"Made it to the lake!", "So peaceful, you have to see this", "How was the hike? We were thinking of going on Saturday if the weather holds", "Almost there!", "ok", "Sounds good", "Bring the red jacket"};
+    JSONObject square = obj("messagePhoto", "photo", obj("photo", "sizes", new JSONArray().put(obj("photoSize", "width", 800, "height", 800, "photo", local("a1.jpg")))));
+    JSONObject tune = obj("messageAudio", "audio", obj("audio", "duration", 214, "title", "Midnight City", "performer", "M83", "audio", local("tone.wav")));
     List<JSONObject> asc = new ArrayList<>();
     long id = 40;
     for (int i = 0; i < 22; i++, id++) {
-      JSONObject body = i == 19 ? photo : i == 9 ? venue : i == 20 ? voice : i == 17 ? note : i == 15 ? place : text(words[i % words.length]);
+      JSONObject body = i == 19 ? photo : i == 18 ? square : i == 16 ? tune : i == 9 ? venue : i == 20 ? voice : i == 17 ? note : i == 15 ? place : text(words[i % words.length]);
       JSONObject one = msg(chat, id, i % 3 == 1, 1 + i % 4, body);
       if (i == 21) try { one.put("reply_to", obj("messageReplyToMessage", "message_id", 41, "content", text("Made it to the lake!"))); } catch (Exception e) { }
       asc.add(one);
