@@ -724,6 +724,12 @@ public final class MainActivity extends WatchActivity {
       if (event.optLong("chat_id") == chat) readUpTo(event.optLong("last_read_outbox_message_id"));
       return;
     }
+    // A transcription arrives as a content change of one message.
+    if (kind.equals("updateMessageContent") && event.optLong("chat_id") == chat
+        && rows.containsKey(event.optLong("message_id"))) {
+      refreshRow(chat, event.optLong("message_id"), null);
+      return;
+    }
     if (kind.equals("updateMessageInteractionInfo")) {
       if (event.optLong("chat_id") == chat && rows.containsKey(event.optLong("message_id")))
         refreshRow(chat, event.optLong("message_id"), null);
@@ -1136,11 +1142,15 @@ public final class MainActivity extends WatchActivity {
                   target.setVisibility(View.GONE);
                   return;
                 }
-                String preview = describe(child(c, "last_message"));
+                String draft = draftText(c);
+                String preview =
+                    draft.isEmpty() ? describe(child(c, "last_message")) : "Draft: " + draft;
                 String signature =
                     c.optString("title")
                         + "|" + preview + "|" + child(c, "last_message").optLong("date")
-                        + "|" + c.optInt("unread_count");
+                        + "|" + c.optInt("unread_count")
+                        + "|" + c.optBoolean("is_marked_as_unread")
+                        + "|" + pinnedIn(c, listOf(archive, forward));
                 if (signature.equals(target.getTag())) return;
                 target.setTag(signature);
                 String name = c.optString("title");
@@ -1157,6 +1167,12 @@ public final class MainActivity extends WatchActivity {
                             () -> forward.accept(id),
                             reload);
                     });
+                if (forward == null)
+                  target.setOnLongClickListener(
+                      v -> {
+                        chatMenu(c, listOf(archive, null), reload);
+                        return true;
+                      });
               });
         };
     call(
@@ -1192,6 +1208,107 @@ public final class MainActivity extends WatchActivity {
                 }
               });
         };
+  }
+
+  private JSONObject listOf(boolean archive, Consumer<Long> forward) {
+    return archive || (folderId == -1 && forward == null)
+        ? obj("chatListArchive")
+        : folderId != 0 && forward == null
+            ? obj("chatListFolder", "chat_folder_id", folderId)
+            : obj("chatListMain");
+  }
+
+  private static boolean pinnedIn(JSONObject chat, JSONObject list) {
+    JSONArray positions = chat.optJSONArray("positions");
+    for (int i = 0; positions != null && i < positions.length(); i++) {
+      JSONObject p = positions.optJSONObject(i);
+      JSONObject at = child(p, "list");
+      if (type(at).equals(type(list))
+          && at.optInt("chat_folder_id") == list.optInt("chat_folder_id"))
+        return p.optBoolean("is_pinned");
+    }
+    return false;
+  }
+
+  /** Long press on a chat: pin, mute, read. */
+  private void chatMenu(JSONObject info, JSONObject where, Runnable reload) {
+    long id = info.optLong("id");
+    popupStart();
+    android.app.Dialog mine = popup;
+    note(info.optString("title"));
+    Consumer<JSONObject> then =
+        r -> {
+          if (isDestroyed()) return;
+          if (type(r).equals("error")) toast(sendError(r));
+          else ui.postDelayed(reload, 200);
+        };
+    boolean pinned = pinnedIn(info, where);
+    iconTile(
+        R.drawable.pin,
+        0xff9b6cf0,
+        pinned ? "Unpin" : "Pin",
+        Color.WHITE,
+        PANEL,
+        () -> {
+          dismissPopup();
+          td.send(obj("toggleChatIsPinned", "chat_list", where, "chat_id", id, "is_pinned", !pinned), then);
+        });
+    boolean unread = info.optInt("unread_count") > 0 || info.optBoolean("is_marked_as_unread");
+    iconTile(
+        R.drawable.check,
+        0xff34c38f,
+        unread ? "Mark read" : "Mark unread",
+        Color.WHITE,
+        PANEL,
+        () -> {
+          dismissPopup();
+          if (!unread) {
+            td.send(obj("toggleChatIsMarkedAsUnread", "chat_id", id, "is_marked_as_unread", true), then);
+            return;
+          }
+          if (info.optBoolean("is_marked_as_unread"))
+            td.send(obj("toggleChatIsMarkedAsUnread", "chat_id", id, "is_marked_as_unread", false), then);
+          long last = child(info, "last_message").optLong("id");
+          if (last != 0)
+            td.send(
+                obj("viewMessages", "chat_id", id, "message_ids", new JSONArray().put(last),
+                    "source", obj("messageSourceChatList"), "force_read", true),
+                then);
+        });
+    JSONObject settings = child(info, "notification_settings");
+    Consumer<Boolean> mute =
+        muted -> {
+          if (popup != mine) return;
+          iconTile(
+              R.drawable.bell,
+              0xfff0932b,
+              muted ? "Unmute" : "Mute",
+              Color.WHITE,
+              PANEL,
+              () -> {
+                dismissPopup();
+                try {
+                  JSONObject next = new JSONObject(settings.toString());
+                  next.put("use_default_mute_for", false).put("mute_for", muted ? 0 : 366 * 86400);
+                  td.send(obj("setChatNotificationSettings", "chat_id", id, "notification_settings", next), then);
+                } catch (JSONException impossible) {
+                  toast("Unable to change mute");
+                }
+              });
+        };
+    if (!settings.optBoolean("use_default_mute_for")) mute.accept(settings.optInt("mute_for") > 0);
+    else {
+      JSONObject kind = child(info, "type");
+      String scope =
+          type(kind).matches("chatType(Private|Secret)")
+              ? "notificationSettingsScopePrivateChats"
+              : kind.optBoolean("is_channel")
+                  ? "notificationSettingsScopeChannelChats"
+                  : "notificationSettingsScopeGroupChats";
+      td.send(
+          obj("getScopeNotificationSettings", "scope", obj(scope)),
+          r -> mute.accept(r.optInt("mute_for") > 0));
+    }
   }
 
   /** Folder tabs above the chat list: "All chats" plus the user's Telegram folders. */
@@ -2072,6 +2189,8 @@ public final class MainActivity extends WatchActivity {
     if (live) {
       ArcPanel field = new ArcPanel(this, false, replyId == 0 ? "Message" : "Reply…");
       field.click(() -> compose(replyId, null, ""));
+      messageBand = field;
+      messageChat = chat;
       root.addView(field, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
       writeParts.add(field);
       float edgeAngle = ArcPanel.BOTTOM_HALF + 20;
@@ -2118,6 +2237,9 @@ public final class MainActivity extends WatchActivity {
           head.addView(style.avatar(name, target, info.optJSONObject("photo"), 22), dp(22), dp(22));
           watchPeer(info, target);
           checkWriteRights(info, target, style, writeParts);
+          if (live && chat == target && replyId == 0 && !draftText(info).isEmpty())
+            for (View part : writeParts)
+              if (part instanceof ArcPanel) ((ArcPanel) part).setText(draftText(info));
           if (chat == target) readUpTo(info.optLong("last_read_outbox_message_id"));
         });
     long focus = focusMessage;
@@ -2733,8 +2855,21 @@ public final class MainActivity extends WatchActivity {
     String body = media == null ? describe(m) : child(content, "caption").optString("text");
     int mediaAt = -1;
     if (media != null) {
-      design.preview(bubble, media, out, () -> tap(bubble, m, () -> showMedia(media)));
+      boolean note = type(content).equals("messageVoiceNote") && !media.spoiler;
+      design.preview(
+          bubble,
+          media,
+          out,
+          () -> tap(bubble, m, note ? () -> playInline(bubble, m.optLong("id"), media.file) : () -> showMedia(media)));
       if (media.kind != MediaItem.Kind.AUDIO) mediaAt = bubble.getChildCount() - 1;
+    }
+    String heard = transcript(content);
+    if (!heard.isEmpty()) {
+      TextView words = design.text(heard, 11, 0xffe8e8ee, false);
+      words.setSingleLine(false);
+      words.setMaxWidth(dp(150));
+      words.setPadding(dp(4), dp(2), dp(4), dp(2));
+      bubble.addView(words, -2, -2);
     }
     boolean sticker = type(content).equals("messageSticker");
     if (sticker) {
@@ -3138,6 +3273,8 @@ public final class MainActivity extends WatchActivity {
     field.setPadding(dp(20), dp(16), dp(20), dp(16));
     ((GradientDrawable) field.getBackground()).setCornerRadius(dp(30));
     add(field);
+    boolean[] sent = {false};
+    if (edit == null) keepDraft(field, sent);
     Runnable go =
         () -> {
           String s = field.getText().toString();
@@ -3152,6 +3289,8 @@ public final class MainActivity extends WatchActivity {
                   "inputMessageText",
                   "text",
                   obj("formattedText", "text", s, "entities", entitiesOf(field.getText())));
+          sent[0] = true;
+          if (edit == null) saveDraft(chat, "");
           if (edit != null)
             submit(
                 obj(
@@ -3174,6 +3313,78 @@ public final class MainActivity extends WatchActivity {
     }
     orbitButton(
         root, edit != null ? R.drawable.check : R.drawable.send, edit != null ? "Save" : "Send", 0xff189af7, 0, 34, go);
+  }
+
+  /** The content field holding a voice or video message, empty for anything else. */
+  private static String speechKey(JSONObject content) {
+    String kind = type(content);
+    return kind.equals("messageVoiceNote")
+        ? "voice_note"
+        : kind.equals("messageVideoNote") ? "video_note" : "";
+  }
+
+  private static String transcript(JSONObject content) {
+    String key = speechKey(content);
+    if (key.isEmpty()) return "";
+    JSONObject result = child(child(content, key), "speech_recognition_result");
+    switch (type(result)) {
+      case "speechRecognitionResultText":
+        return result.optString("text").isEmpty() ? "No speech heard" : result.optString("text");
+      case "speechRecognitionResultPending":
+        return result.optString("partial_text") + "…";
+      case "speechRecognitionResultError":
+        return "Couldn’t transcribe";
+      default:
+        return "";
+    }
+  }
+
+  private ArcPanel messageBand;
+  private long messageChat;
+
+  private static String draftText(JSONObject chat) {
+    return child(child(child(chat, "draft_message"), "content"), "text").optString("text");
+  }
+
+  private void saveDraft(long target, String text) {
+    JSONObject draft =
+        text.trim().isEmpty()
+            ? null
+            : obj(
+                "draftMessage",
+                "date",
+                System.currentTimeMillis() / 1000,
+                "content",
+                obj("draftMessageContentText", "text", obj("formattedText", "text", text)));
+    td.send(obj("setChatDraftMessage", "chat_id", target, "draft_message", draft), r -> {});
+    // The conversation underneath is restored as it was, so relabel its field here.
+    if (messageBand != null && messageChat == target && replyId == 0)
+      messageBand.setText(draft == null ? "Message" : text);
+  }
+
+  /** The unsent text is the chat's cloud draft: restored here, saved when the field goes away. */
+  private void keepDraft(EditText field, boolean[] sent) {
+    long target = chat;
+    if (field.length() == 0)
+      td.send(
+          obj("getChat", "chat_id", target),
+          info -> {
+            String text = draftText(info);
+            if (field.length() == 0 && !text.isEmpty()) {
+              field.setText(text);
+              field.setSelection(field.length());
+            }
+          });
+    field.addOnAttachStateChangeListener(
+        new View.OnAttachStateChangeListener() {
+          @Override
+          public void onViewAttachedToWindow(View v) {}
+
+          @Override
+          public void onViewDetachedFromWindow(View v) {
+            if (!sent[0] && ready) saveDraft(target, field.getText().toString());
+          }
+        });
   }
 
   private static final String[] EMOJI = {
@@ -3476,6 +3687,25 @@ public final class MainActivity extends WatchActivity {
     MediaItem media = MediaItem.from(m);
     if (media != null)
       iconTile(R.drawable.play_media, 0xff2b95e9, (media.spoiler ? "Reveal " : "Open ") + media.label, SKY, INK, () -> showMedia(media));
+    String spoken = speechKey(content);
+    if (!spoken.isEmpty() && child(child(content, spoken), "speech_recognition_result").length() == 0)
+      iconTile(
+          R.drawable.write,
+          0xff9b6cf0,
+          "To text",
+          Color.WHITE,
+          PANEL,
+          () -> {
+            dismissPopup();
+            long target = chat;
+            td.send(
+                obj("recognizeSpeech", "chat_id", target, "message_id", id),
+                r -> {
+                  if (isDestroyed()) return;
+                  if (type(r).equals("error")) toast(sendError(r));
+                  else refreshRow(target, id, null);
+                });
+          });
     if (type(child(m, "sending_state")).endsWith("Failed"))
       iconTile(
           R.drawable.refresh,
@@ -3713,6 +3943,64 @@ public final class MainActivity extends WatchActivity {
   }
 
   private Runnable audioStopped;
+  private long playing;
+  private WatchImages.Download fetching;
+
+  /** A voice message plays where it is; a second tap stops it. */
+  private void playInline(ViewGroup bubble, long message, JSONObject file) {
+    boolean again = playing == message;
+    stopAudio();
+    ImageView button = bubble.findViewWithTag("voice-play");
+    View wave = bubble.findViewWithTag("voice-wave");
+    if (again || button == null || file == null) return;
+    playing = message;
+    button.setImageResource(R.drawable.stop);
+    Runnable progress =
+        new Runnable() {
+          @Override
+          public void run() {
+            if (playing != message) return;
+            try {
+              if (player != null && player.isPlaying() && player.getDuration() > 0)
+                design.progress(wave, player.getCurrentPosition() / (float) player.getDuration());
+            } catch (IllegalStateException notReady) {
+            }
+            ui.postDelayed(this, 100);
+          }
+        };
+    audioStopped =
+        () -> {
+          playing = 0;
+          ui.removeCallbacks(progress);
+          button.setImageResource(R.drawable.play_media);
+          design.progress(wave, -1);
+        };
+    fetching =
+        new WatchImages.Download(
+            td,
+            file,
+            32,
+            60000,
+            path -> {
+              fetching = null;
+              if (playing != message) return;
+              if (path == null) {
+                stopAudio();
+                toast("Couldn’t load the voice message");
+                return;
+              }
+              Runnable ours = audioStopped;
+              audioStopped = null; // play() stops whatever was on before
+              play(path);
+              audioStopped = ours;
+              if (player == null) stopAudio();
+              else {
+                progress.run();
+                td.send(obj("openMessageContent", "chat_id", chat, "message_id", message), r -> {});
+              }
+            });
+    fetching.start(true);
+  }
 
   private void listening(TextView tile, boolean playing) {
     tile.setText(playing ? "Stop" : "Play");
@@ -3724,6 +4012,10 @@ public final class MainActivity extends WatchActivity {
   }
 
   private void stopAudio() {
+    if (fetching != null) {
+      fetching.stop();
+      fetching = null;
+    }
     if (player != null) {
       player.release();
       player = null;

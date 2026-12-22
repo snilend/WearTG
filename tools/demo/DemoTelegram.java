@@ -51,6 +51,8 @@ final class Telegram {
   private Context ctx;
   private int sequence = 100;
   private final List<JSONObject> outgoing = new ArrayList<>();
+  private boolean heardVoice;
+  private final Map<Long, JSONObject> drafts = new HashMap<>();
   /** Reactions the demo account has left, by message. */
   private final Map<Long, Set<String>> mine = new HashMap<>();
 
@@ -139,6 +141,13 @@ final class Telegram {
     }
     asc.addAll(outgoing);
     JSONArray newestFirst = new JSONArray();
+    if (heardVoice)
+      for (JSONObject m : asc)
+        if (type(child(m, "content")).equals("messageVoiceNote"))
+          try {
+            child(child(m, "content"), "voice_note").put("speech_recognition_result", obj("speechRecognitionResultText", "text", "Буду минут через десять, не уходите"));
+          } catch (Exception e) {
+          }
     for (int i = asc.size() - 1; i >= 0; i--) newestFirst.put(react(asc.get(i)));
     return newestFirst;
   }
@@ -174,7 +183,7 @@ final class Telegram {
         }
         r = obj("chat", "id", chat, "title", NAMES[i], "unread_count", i == 0 ? 3 : i == 2 ? 7 : 0,
             "type", group(chat) ? obj("chatTypeSupergroup", "supergroup_id", chat) : obj("chatTypePrivate", "user_id", chat),
-            "last_read_outbox_message_id", 55, "last_read_inbox_message_id", 52,
+            "last_read_outbox_message_id", 55, "last_read_inbox_message_id", 52, "draft_message", drafts.get(chat),
             "notification_settings", obj("chatNotificationSettings", "mute_for", 0, "use_default_mute_for", true),
             "positions", new JSONArray().put(obj("chatPosition", "list", obj("chatListMain"), "is_pinned", false)),
             "last_message", msg(chat, 61, false, chat, text(LINES[i])),
@@ -215,6 +224,12 @@ final class Telegram {
         break;
       case "getCustomEmojiStickers":
         r = obj("stickers", "stickers", new JSONArray().put(obj("sticker", "format", obj("stickerFormatTgs"), "thumbnail", obj("thumbnail", "file", local("a2.jpg")))));
+        break;
+      case "recognizeSpeech":
+        heardVoice = true;
+        break;
+      case "setChatDraftMessage":
+        drafts.put(chat, q.optJSONObject("draft_message"));
         break;
       case "getMessage":
         JSONArray every = history(chat);

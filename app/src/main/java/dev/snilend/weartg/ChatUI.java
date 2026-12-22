@@ -262,6 +262,7 @@ final class ChatUI {
   private final class Wave extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] bars = new float[26];
+    float played = -1;
 
     Wave(int seed) {
       super(c);
@@ -278,9 +279,18 @@ final class ChatUI {
       for (int i = 0; i < bars.length; i++) {
         float h = Math.max(step * .6f, bars[i] * getHeight());
         float x = step * (i + .5f);
+        // While it plays, the part still to come is dimmed.
+        paint.setColor(played < 0 || i < played * bars.length ? 0xe6ffffff : 0x4dffffff);
         canvas.drawLine(x, (getHeight() - h) / 2, x, (getHeight() + h) / 2, paint);
       }
     }
+  }
+
+  /** Marks how much of a voice bubble's waveform has been heard; negative when not playing. */
+  void progress(View wave, float fraction) {
+    if (!(wave instanceof Wave)) return;
+    ((Wave) wave).played = fraction;
+    wave.invalidate();
   }
 
   private void voice(LinearLayout b, MediaItem media, Runnable open) {
@@ -288,6 +298,7 @@ final class ChatUI {
     row.setGravity(Gravity.CENTER_VERTICAL);
     row.setPadding(d(2), d(2), d(8), d(2));
     ImageView play = new ImageView(c);
+    play.setTag("voice-play");
     play.setImageResource(R.drawable.play_media);
     play.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
     play.setPadding(d(4), d(4), d(3), d(4));
@@ -295,7 +306,9 @@ final class ChatUI {
     row.addView(play, d(34), d(34));
     LinearLayout column = line(true);
     column.setPadding(d(8), 0, 0, 0);
-    column.addView(new Wave(media.file == null ? 7 : media.file.optInt("id")), d(88), d(20));
+    Wave wave = new Wave(media.file == null ? 7 : media.file.optInt("id"));
+    wave.setTag("voice-wave");
+    column.addView(wave, d(88), d(20));
     String time =
         media.duration > 0
             ? String.format(Locale.ROOT, "%d:%02d", media.duration / 60, media.duration % 60)
