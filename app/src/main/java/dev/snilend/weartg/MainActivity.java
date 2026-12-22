@@ -1900,17 +1900,16 @@ public final class MainActivity extends WatchActivity {
     head.setOnClickListener(v -> options());
     root.addView(head, hp);
     statusDot = new StatusDot(this);
-    FrameLayout.LayoutParams dot = new FrameLayout.LayoutParams(dp(24), dp(14), Gravity.TOP | Gravity.START);
-    dot.leftMargin = Math.round(face.x + dp(8) - dp(12));
-    dot.topMargin = Math.round(face.y + dp(8) - dp(7));
+    FrameLayout.LayoutParams dot = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.START);
+    dot.leftMargin = Math.round(face.x - dp(11));
+    dot.topMargin = Math.round(face.y - dp(11));
     root.addView(statusDot, dot);
     peer = 0;
+    // Just the glass on the band itself: no disc of its own.
     ImageButton find = design.icon(R.drawable.search, "Search in chat", 30, 0x00000000, this::searchChat);
-    GradientDrawable disc = new GradientDrawable();
-    disc.setShape(GradientDrawable.OVAL);
-    disc.setColor(0xff3a3a42);
-    find.setBackground(new android.graphics.drawable.InsetDrawable(disc, dp(4)));
-    find.setPadding(dp(9), dp(9), dp(9), dp(9));
+    find.setBackground(null);
+    find.setColorFilter(0xffc9c9d1);
+    find.setPadding(dp(7), dp(7), dp(7), dp(7));
     FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
     fp.leftMargin = Math.round(lens.x - dp(15));
     fp.topMargin = Math.round(lens.y - dp(15));
