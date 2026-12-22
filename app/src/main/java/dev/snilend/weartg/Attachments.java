@@ -293,6 +293,13 @@ final class Attachments {
   static final int LOCATION_PERMISSION = 13;
   android.os.CancellationSignal locating;
 
+  /** Leaving the location screen stops the search for a position. */
+  void stopLocating() {
+    if (locating == null) return;
+    locating.cancel();
+    locating = null;
+  }
+
   boolean locationAllowed() {
     return a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
         == android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -323,7 +330,7 @@ final class Attachments {
       status.setText("Location is off. Turn it on in the watch settings.");
       return;
     }
-    if (locating != null) locating.cancel();
+    stopLocating();
     android.os.CancellationSignal signal = new android.os.CancellationSignal();
     locating = signal;
     int token = a.page;

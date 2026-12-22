@@ -281,6 +281,7 @@ public final class MainActivity extends WatchActivity {
     page = ++nextPage;
     voice.recorder.discard();
     voice.stopAudio();
+    attachments.stopLocating();
     back = parent;
     refresh = null;
     scroll = new WatchScroll(this);
@@ -907,7 +908,12 @@ public final class MainActivity extends WatchActivity {
     td.send(
         request,
         r -> {
-          if (token != page || isDestroyed()) return;
+          if (isDestroyed()) return;
+          if (token != page) {
+            // Left the page meanwhile: a failure must still be heard about.
+            if (type(r).equals("error")) failed(r, retry);
+            return;
+          }
           setContentView(contentOf(scroll));
           current.setVisibility(View.VISIBLE);
           if (type(r).equals("error")) failed(r, retry);

@@ -37,7 +37,6 @@ final class Glass {
     frost.setColorFilter(new ColorMatrixColorFilter(look));
     rim.setStyle(Paint.Style.STROKE);
     rim.setStrokeWidth(Math.max(1f, .8f * unit));
-    scale.setScale(STEP, STEP);
     scrolled = host::invalidate;
     // Rows also change without scrolling (loading, new messages).
     changed =
@@ -74,33 +73,38 @@ final class Glass {
   }
 
   void draw(Canvas canvas, Path shape) {
-    canvas.drawPath(shape, blur() ? frost : tint);
     RectF bounds = new RectF();
     shape.computeBounds(bounds, true);
+    canvas.drawPath(shape, blur(bounds) ? frost : tint);
     rim.setShader(
         new LinearGradient(
             0, bounds.top, 0, bounds.bottom, 0x55ffffff, 0x0fffffff, Shader.TileMode.CLAMP));
     canvas.drawPath(shape, rim);
   }
 
-  private boolean blur() {
+  /** Only the strip behind the band is drawn and blurred: this runs on every scrolled frame. */
+  private boolean blur(RectF area) {
     WatchScroll list = behind();
-    int w = host.getWidth() / STEP, h = host.getHeight() / STEP;
+    int left = Math.max(0, (int) area.left / STEP - 2), top = Math.max(0, (int) area.top / STEP - 2);
+    int right = Math.min(host.getWidth() / STEP, (int) area.right / STEP + 3);
+    int bottom = Math.min(host.getHeight() / STEP, (int) area.bottom / STEP + 3);
+    int w = right - left, h = bottom - top;
     if (list == null || w < 4 || h < 4) return false;
     if (sample == null || sample.getWidth() != w || sample.getHeight() != h) {
       sample = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
       pixels = new int[w * h];
       work = new int[w * h];
-      BitmapShader shader = new BitmapShader(sample, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-      shader.setLocalMatrix(scale);
-      frost.setShader(shader);
+      frost.setShader(new BitmapShader(sample, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
     }
+    scale.setScale(STEP, STEP);
+    scale.postTranslate(left * STEP, top * STEP);
+    frost.getShader().setLocalMatrix(scale);
     Canvas small = new Canvas(sample);
     small.drawColor(Color.BLACK);
     small.scale(1f / STEP, 1f / STEP);
     small.translate(
-        list.getLeft() - host.getLeft() - list.getScrollX(),
-        list.getTop() - host.getTop() - list.getScrollY());
+        list.getLeft() - host.getLeft() - list.getScrollX() - left * STEP,
+        list.getTop() - host.getTop() - list.getScrollY() - top * STEP);
     try {
       list.draw(small);
     } catch (RuntimeException unsupported) {
