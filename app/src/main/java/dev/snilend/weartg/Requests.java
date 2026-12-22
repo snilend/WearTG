@@ -62,6 +62,20 @@ final class Requests {
             ""));
   }
 
+  static JSONObject location(double latitude, double longitude, double accuracy) {
+    return obj(
+        "inputMessageLocation",
+        "location",
+        obj(
+            "location",
+            "latitude",
+            latitude,
+            "longitude",
+            longitude,
+            "horizontal_accuracy",
+            accuracy));
+  }
+
   // TDLib wraps every media file in its own input object; a bare InputFile there is rejected with
   // "InputFile is not specified".
   static JSONObject document(String path) {

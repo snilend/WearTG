@@ -2498,6 +2498,11 @@ public final class MainActivity extends WatchActivity {
   public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(request, permissions, results);
     if (request == MEDIA_PERMISSION) fileBrowser();
+    // Only redraw once granted, so a refusal does not ask again by itself.
+    if (request == LOCATION_PERMISSION && locationAllowed()) {
+      replacePage = true;
+      shareLocation();
+    }
   }
 
   /** Built-in browser: photos, videos and audio from the watch, plus the app's own "send" folder. */
@@ -2704,6 +2709,89 @@ public final class MainActivity extends WatchActivity {
     screen("Message", this::latest);
     iconTile(R.drawable.sticker, 0xfff0932b, "Stickers", Color.WHITE, PANEL, () -> stickers(replyId));
     iconTile(R.drawable.file, 0xff2b95e9, "File", Color.WHITE, PANEL, this::pickFile);
+    iconTile(R.drawable.place, 0xff34c38f, "Location", Color.WHITE, PANEL, this::shareLocation);
+  }
+
+  private static final int LOCATION_PERMISSION = 13;
+  private android.os.CancellationSignal locating;
+
+  private boolean locationAllowed() {
+    return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        == android.content.pm.PackageManager.PERMISSION_GRANTED;
+  }
+
+  /** Finds the watch's position and shows it; nothing is sent until Send is tapped. */
+  private void shareLocation() {
+    screen("Location", this::attachments);
+    if (!locationAllowed()) {
+      note("Allow precise location to share where you are.");
+      primary(
+          "Allow",
+          () ->
+              requestPermissions(
+                  new String[] {
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                  },
+                  LOCATION_PERMISSION));
+      return;
+    }
+    TextView status = note("Finding your position…");
+    android.location.LocationManager places = getSystemService(android.location.LocationManager.class);
+    List<String> providers = new ArrayList<>();
+    for (String each : new String[] {"fused", "gps", "network"})
+      if (places.getAllProviders().contains(each) && places.isProviderEnabled(each)) providers.add(each);
+    if (providers.isEmpty()) {
+      status.setText("Location is off. Turn it on in the watch settings.");
+      return;
+    }
+    if (locating != null) locating.cancel();
+    android.os.CancellationSignal signal = new android.os.CancellationSignal();
+    locating = signal;
+    int token = page;
+    long reply = replyId;
+    ui.postDelayed(
+        () -> {
+          if (locating != signal) return;
+          signal.cancel();
+          locating = null;
+          if (token != page) return;
+          status.setText("No position yet. Try again near a window or outdoors.");
+          button("Try again", this::shareLocation);
+        },
+        30_000);
+    // Ask every source at once: whichever answers first wins. A single one can stay silent.
+    Consumer<android.location.Location> answered =
+        found -> {
+          if (locating != signal || found == null) return;
+          locating = null;
+          signal.cancel();
+          if (token != page || isDestroyed()) return;
+          status.setText(
+              String.format(
+                  Locale.ROOT,
+                  "%.5f, %.5f\n± %d m",
+                  found.getLatitude(),
+                  found.getLongitude(),
+                  Math.round(found.getAccuracy())));
+          iconTile(
+              R.drawable.send,
+              0xff189af7,
+              "Send",
+              SKY,
+              INK,
+              () ->
+                  send(
+                      reply,
+                      Requests.location(
+                          found.getLatitude(), found.getLongitude(), found.getAccuracy())));
+        };
+    try {
+      for (String provider : providers)
+        places.getCurrentLocation(provider, signal, getMainExecutor(), answered::accept);
+    } catch (SecurityException refused) {
+      status.setText("Location permission was refused.");
+    }
   }
 
   /** Pinned messages drawn like the conversation; tapping one jumps to it in the history. */
