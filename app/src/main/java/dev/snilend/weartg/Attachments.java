@@ -253,8 +253,6 @@ final class Attachments {
                 return;
               }
               java.io.File dir = new java.io.File(a.getCacheDir(), "attach");
-              java.io.File[] old = dir.listFiles();
-              if (old != null) for (java.io.File f : old) f.delete();
               dir.mkdirs();
               java.io.File out = new java.io.File(dir, name);
               try (java.io.InputStream in = a.getContentResolver().openInputStream(uri);
@@ -276,9 +274,10 @@ final class Attachments {
                   () -> {
                     if (a.isDestroyed() || a.chat != target) return;
                     JSONObject typed = Requests.media(kind, out.getAbsolutePath());
-                    a.send(reply, typed);
-                    if (!kind.equals("document"))
-                      a.fallback = Requests.send(a.chat, reply, Requests.document(out.getAbsolutePath()));
+                    a.send(
+                        reply,
+                        typed,
+                        kind.equals("document") ? null : Requests.document(out.getAbsolutePath()));
                   });
             })
         .start();

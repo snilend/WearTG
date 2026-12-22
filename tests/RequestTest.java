@@ -62,6 +62,16 @@ public class RequestTest {
       assert type(wrapped).equals("input" + Character.toUpperCase(kind.charAt(0)) + kind.substring(1));
       assert type(child(wrapped, kind)).equals("inputFileLocal") : kind;
     }
+    // Editing keeps the formatting that the change did not touch.
+    JSONObject bold = obj("textEntityTypeBold");
+    JSONObject original =
+        obj("formattedText", "text", "see the map", "entities",
+            new JSONArray().put(obj("textEntity", "offset", 8, "length", 3, "type", bold)));
+    assert Composer.keptEntities(original, "see the map").getJSONObject(0).getInt("offset") == 8;
+    assert Composer.keptEntities(original, "please see the map").getJSONObject(0).getInt("offset") == 15;
+    assert Composer.keptEntities(original, "see the old map").getJSONObject(0).getInt("offset") == 12;
+    assert Composer.keptEntities(original, "see the maap").getJSONObject(0).getInt("length") == 4;
+    assert Composer.keptEntities(original, "see it").length() == 0;
     JSONObject audio = Requests.voice("abc.ogg", 13);
     assert child(audio, "voice_note").getInt("duration") == 13;
     assert child(child(audio, "voice_note"), "voice_note").getString("path").equals("abc.ogg");

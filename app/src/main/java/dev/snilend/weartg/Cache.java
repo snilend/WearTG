@@ -91,6 +91,7 @@ final class Cache {
         Color.WHITE,
         PANEL,
         () -> {
+          // An attachment picked moments ago may still be uploading: leave those.
           expire(a.getCacheDir(), Long.MAX_VALUE);
           optimize(0, 0, 0, r -> {
             a.toast(type(r).equals("error") ? "Couldn’t clear" : "Cache cleared");
@@ -103,11 +104,16 @@ final class Cache {
     return String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0);
   }
 
+  static final long UPLOAD_GRACE = 30 * 60_000L;
   static final long MAX_AGE = 12 * 3_600_000L;
 
   void expire(java.io.File file, long before) {
     if (file.isFile()) {
-      if (file.lastModified() < before && !file.equals(a.voice.reviewDraft)) file.delete();
+      boolean uploading =
+          "attach".equals(file.getParentFile().getName())
+              && System.currentTimeMillis() - file.lastModified() < UPLOAD_GRACE;
+      if (file.lastModified() < before && !uploading && !file.equals(a.voice.reviewDraft))
+        file.delete();
       return;
     }
     java.io.File[] inside = file.listFiles();

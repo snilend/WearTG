@@ -49,28 +49,14 @@ final class Profile {
             return;
           }
           status.setVisibility(View.GONE);
+          a.conversation.newRows();
+          a.conversation.searching = true; // a tap goes to the message, as from a search
           for (int i = 0; i < found.length(); i++) {
             JSONObject m = found.optJSONObject(i);
             if (m == null) continue;
-            View row = a.conversation.messageRow(m);
-            row.setOnClickListener(v -> a.history(m.optLong("id"), ""));
-            a.add(row);
+            a.add(a.conversation.messageRow(m));
           }
         });
-  }
-
-  void quickReplies() {
-    a.screen("Quick replies", this::options);
-    for (String s : new String[] {"On my way", "Yes", "Thanks!", "Can I call later?", "👍"})
-      a.button(
-          s,
-          () ->
-              a.send(
-                  0,
-                  obj(
-                      "inputMessageText",
-                      "text",
-                      obj("formattedText", "text", s, "entities", new JSONArray()))));
   }
 
   static String presence(JSONObject user, ChatUI ui) {
@@ -254,21 +240,6 @@ final class Profile {
     return t;
   }
 
-  /** One rounded row of its own, so round screens can curve it near the bezel. */
-  TextView chip(String text, int color, Runnable action) {
-    TextView t = new TextView(a);
-    t.setText(text);
-    Ui.size(t, 14);
-    t.setTextColor(color);
-    t.setGravity(Gravity.CENTER_VERTICAL);
-    t.setMinHeight(a.dp(44));
-    t.setPadding(a.dp(16), 0, a.dp(16), 0);
-    t.setBackground(a.design.shape(color == Color.WHITE ? 0xff1c1c1f : 0xff2b1c20, 24));
-    t.setOnClickListener(v -> action.run());
-    a.add(t);
-    return t;
-  }
-
   /** Label/value rows form one connected card: big outer corners, small inner ones. */
   void info(View anchor, String label, String value) {
     int at = a.list.indexOfChild(anchor);
@@ -308,26 +279,6 @@ final class Profile {
       g.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
       group.get(i).setBackground(g);
     }
-  }
-
-  void markRead(JSONObject c) {
-    long last = child(c, "last_message").optLong("id");
-    if (last == 0) {
-      a.latest();
-      return;
-    }
-    a.call(
-        obj(
-            "viewMessages",
-            "chat_id",
-            a.chat,
-            "message_ids",
-            new JSONArray().put(last),
-            "source",
-            obj("messageSourceChatHistory"),
-            "force_read",
-            true),
-        r -> a.latest());
   }
 
   void muteChoice(JSONObject settings, boolean muted) {

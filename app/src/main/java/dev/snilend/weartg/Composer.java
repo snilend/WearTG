@@ -40,7 +40,7 @@ final class Composer {
     ((GradientDrawable) field.getBackground()).setCornerRadius(a.dp(30));
     a.add(field);
     boolean[] sent = {false};
-    if (edit == null) keepDraft(field, sent);
+    if (edit == null) keepDraft(field, reply, sent);
     Runnable go =
         () -> {
           String s = field.getText().toString();
@@ -54,9 +54,16 @@ final class Composer {
               obj(
                   "inputMessageText",
                   "text",
-                  obj("formattedText", "text", s, "entities", entitiesOf(field.getText())));
+                  obj(
+                      "formattedText",
+                      "text",
+                      s,
+                      "entities",
+                      edit == null
+                          ? entitiesOf(field.getText())
+                          : keptEntities(child(child(edit, "content"), "text"), s)));
           sent[0] = true;
-          if (edit == null) saveDraft(a.chat, "");
+          if (edit == null) saveDraft(a.chat, 0, "");
           if (edit != null)
             a.submit(
                 obj(
@@ -88,34 +95,55 @@ final class Composer {
     return child(child(child(chat, "draft_message"), "content"), "text").optString("text");
   }
 
-  void saveDraft(long target, String text) {
-    JSONObject draft =
-        text.trim().isEmpty()
-            ? null
-            : obj(
-                "draftMessage",
-                "date",
-                System.currentTimeMillis() / 1000,
-                "content",
-                obj("draftMessageContentText", "text", obj("formattedText", "text", text)));
-    a.td.send(obj("setChatDraftMessage", "chat_id", target, "draft_message", draft), r -> {});
+  /** Stores the draft, keeping the reply it was attached to; blank text clears it. */
+  void saveDraft(long target, long reply, String text) {
     // The conversation underneath is restored as it was, so relabel its field here.
     if (messageBand != null && messageChat == target && a.replyId == 0)
-      messageBand.setText(draft == null ? "Message" : text);
+      messageBand.setText(text.trim().isEmpty() ? "Message" : text);
+    Telegram td = a.td;
+    td.send(
+        obj("getChat", "chat_id", target),
+        info -> {
+          JSONObject draft = null;
+          if (!text.trim().isEmpty()) {
+            draft =
+                obj(
+                    "draftMessage",
+                    "date",
+                    System.currentTimeMillis() / 1000,
+                    "content",
+                    obj("draftMessageContentText", "text", obj("formattedText", "text", text)));
+            Object replyTo =
+                reply != 0
+                    ? obj("inputMessageReplyToMessage", "message_id", reply)
+                    : child(info, "draft_message").opt("reply_to");
+            if (replyTo != null)
+              try {
+                draft.put("reply_to", replyTo);
+              } catch (JSONException impossible) {
+              }
+          }
+          td.send(obj("setChatDraftMessage", "chat_id", target, "draft_message", draft), r -> {});
+        });
   }
 
-  /** The unsent text is the chat's cloud draft: restored here, saved when the field goes away. */
-  void keepDraft(EditText field, boolean[] sent) {
+  /**
+   * The unsent text is the chat's cloud draft. It is saved only when changed here, so just looking
+   * at a draft written on the phone never rewrites it.
+   */
+  void keepDraft(EditText field, long reply, boolean[] sent) {
     long target = a.chat;
-    if (field.length() == 0)
+    String[] saved = {field.getText().toString()};
+    if (!saved[0].isEmpty()) saveDraft(target, reply, saved[0]); // back from the emoji picker
+    else
       a.td.send(
           obj("getChat", "chat_id", target),
           info -> {
             String text = draftText(info);
-            if (field.length() == 0 && !text.isEmpty()) {
-              field.setText(text);
-              field.setSelection(field.length());
-            }
+            if (field.length() != 0 || text.isEmpty()) return;
+            saved[0] = text;
+            field.setText(text);
+            field.setSelection(field.length());
           });
     field.addOnAttachStateChangeListener(
         new View.OnAttachStateChangeListener() {
@@ -124,9 +152,40 @@ final class Composer {
 
           @Override
           public void onViewDetachedFromWindow(View v) {
-            if (!sent[0] && a.ready) saveDraft(target, field.getText().toString());
+            String text = field.getText().toString();
+            if (sent[0] || !a.ready || text.equals(saved[0])) return;
+            saved[0] = text;
+            saveDraft(target, reply, text);
           }
         });
+  }
+
+  /**
+   * The original formatting of an edited message, moved to fit the new text: entities outside the
+   * changed part keep their place, ones around it grow or shrink, ones it replaced are dropped.
+   */
+  static JSONArray keptEntities(JSONObject original, String next) {
+    String old = original.optString("text");
+    int head = 0, most = Math.min(old.length(), next.length());
+    while (head < most && old.charAt(head) == next.charAt(head)) head++;
+    int tail = 0;
+    while (tail < most - head
+        && old.charAt(old.length() - 1 - tail) == next.charAt(next.length() - 1 - tail)) tail++;
+    int oldEnd = old.length() - tail, shift = next.length() - old.length();
+    JSONArray kept = new JSONArray(), entities = original.optJSONArray("entities");
+    for (int i = 0; entities != null && i < entities.length(); i++) {
+      JSONObject e = entities.optJSONObject(i);
+      int from = e.optInt("offset"), length = e.optInt("length"), to = from + length;
+      boolean custom = type(child(e, "type")).equals("textEntityTypeCustomEmoji");
+      if (to <= head) {
+        // before the change
+      } else if (from >= oldEnd) from += shift;
+      else if (!custom && from <= head && to >= oldEnd) length += shift;
+      else continue;
+      if (length <= 0) continue;
+      kept.put(obj("textEntity", "offset", from, "length", length, "type", e.opt("type")));
+    }
+    return kept;
   }
 
   static final String[] EMOJI = {
@@ -475,13 +534,5 @@ final class Composer {
             stickerGrid(reply, grid, stickers, end);
           });
     }
-  }
-
-  void image(JSONObject file, int size, Runnable choose) {
-    ImageView view = new ImageView(a);
-    view.setContentDescription("Preview");
-    view.setOnClickListener(v -> choose.run());
-    a.list.addView(view, a.dp(size), a.dp(size));
-    a.images.load(view, file, a.dp(size));
   }
 }

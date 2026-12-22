@@ -115,6 +115,7 @@ final class ChatList {
                         + "|" + preview + "|" + child(c, "last_message").optLong("date")
                         + "|" + c.optInt("unread_count")
                         + "|" + c.optBoolean("is_marked_as_unread")
+                        + "|" + child(c, "notification_settings").optInt("mute_for")
                         + "|" + pinnedIn(c, listOf(archive, forward));
                 if (signature.equals(target.getTag())) return;
                 target.setTag(signature);

@@ -140,6 +140,7 @@ public final class MainActivity extends WatchActivity {
     final LinearLayout content = list;
     final int token = page;
     final Runnable fallback = back, update = refresh;
+    final Runnable chatState = conversation.capture();
     final long id = chat;
     final String name = title;
     final boolean thread = liveThread;
@@ -158,6 +159,7 @@ public final class MainActivity extends WatchActivity {
       chat = id;
       title = name;
       liveThread = thread;
+      chatState.run();
       list.setVisibility(View.VISIBLE);
       setContentView(contentOf(scroll));
       scroll.scrollTo(0, y);
@@ -350,20 +352,6 @@ public final class MainActivity extends WatchActivity {
     return b;
   }
 
-  /** Floats a view over the top of the current scrolling page, keeping the page restorable. */
-  void pin(View overlayView, int topDp) {
-    android.view.ViewGroup holder = (android.view.ViewGroup) scroll.getParent();
-    FrameLayout root = new FrameLayout(this);
-    holder.removeView(scroll);
-    root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-    FrameLayout.LayoutParams lp =
-        new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    lp.topMargin = dp(topDp);
-    root.addView(overlayView, lp);
-    root.setTag("wt-root");
-    setContentView(root);
-  }
-
   /** Chat-list chrome: menu, curved clock band and search all on one orbit inside the bezel. */
   void homeChrome(Runnable search, View strip) {
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -418,12 +406,6 @@ public final class MainActivity extends WatchActivity {
     g.setStroke(dp(2), 0xff000000);
     b.setBackground(g);
     b.setPadding(dp(6), dp(6), dp(6), dp(6));
-  }
-
-  /** Clock cap hugging the top edge of the screen, with the time bent along the bezel. */
-  void clockPill() {
-    ArcClock clock = new ArcClock(this);
-    pin(clock, 0);
   }
 
   android.app.Dialog popup;
@@ -851,10 +833,18 @@ public final class MainActivity extends WatchActivity {
   boolean hadReply;
 
   void send(long reply, JSONObject content) {
+    send(reply, content, null);
+  }
+
+  /** {@code instead}, when given, is sent once if the server rejects {@code content}. */
+  void send(long reply, JSONObject content, JSONObject instead) {
     hadReply = replyId != 0 || reply != 0;
     replyId = 0;
     getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-    submit(Requests.send(chat, reply, content), true);
+    submit(
+        Requests.send(chat, reply, content),
+        true,
+        instead == null ? null : Requests.send(chat, reply, instead));
   }
 
   void submit(JSONObject request) {
@@ -873,11 +863,7 @@ public final class MainActivity extends WatchActivity {
   }
 
   /** Typed media that the server rejects is retried once as a plain document. */
-  JSONObject fallback;
-
-  void failed(JSONObject r) {
-    JSONObject retry = fallback;
-    fallback = null;
+  void failed(JSONObject r, JSONObject retry) {
     if (retry != null) {
       td.send(
           retry,
@@ -890,6 +876,10 @@ public final class MainActivity extends WatchActivity {
   }
 
   void submit(JSONObject request, boolean sending) {
+    submit(request, sending, null);
+  }
+
+  void submit(JSONObject request, boolean sending, JSONObject retry) {
     dismissPopup();
     if (sending && threadAnywhere() && !hadReply) {
       // Back to the conversation at once and send in the background: the new message is
@@ -902,7 +892,7 @@ public final class MainActivity extends WatchActivity {
       td.send(
           request,
           r -> {
-            if (!isDestroyed() && type(r).equals("error")) failed(r);
+            if (!isDestroyed() && type(r).equals("error")) failed(r, retry);
           });
       return;
     }
@@ -920,7 +910,7 @@ public final class MainActivity extends WatchActivity {
           if (token != page || isDestroyed()) return;
           setContentView(contentOf(scroll));
           current.setVisibility(View.VISIBLE);
-          if (type(r).equals("error")) failed(r);
+          if (type(r).equals("error")) failed(r, retry);
           else if (sending && threadBelow() && !hadReply) historyStack.pop().restore();
           else latest();
         });

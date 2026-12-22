@@ -53,6 +53,21 @@ final class Voice {
   long playing;
   WatchImages.Download fetching;
 
+  private ImageView playingButton;
+  private View playingWave;
+
+  private void show(ImageView button, View wave) {
+    playingButton = button;
+    playingWave = wave;
+    button.setImageResource(R.drawable.stop);
+  }
+
+  /** The message's row was rebuilt: move the playing state onto the new views. */
+  void rebind(long message, View row) {
+    ImageView button = row.findViewWithTag("voice-play");
+    if (playing == message && button != null) show(button, row.findViewWithTag("voice-wave"));
+  }
+
   /** A voice message plays where it is; a second tap stops it. */
   void playInline(ViewGroup bubble, long message, JSONObject file) {
     boolean again = playing == message;
@@ -61,7 +76,7 @@ final class Voice {
     View wave = bubble.findViewWithTag("voice-wave");
     if (again || button == null || file == null) return;
     playing = message;
-    button.setImageResource(R.drawable.stop);
+    show(button, wave);
     Runnable progress =
         new Runnable() {
           @Override
@@ -69,7 +84,7 @@ final class Voice {
             if (playing != message) return;
             try {
               if (player != null && player.isPlaying() && player.getDuration() > 0)
-                a.design.progress(wave, player.getCurrentPosition() / (float) player.getDuration());
+                a.design.progress(playingWave, player.getCurrentPosition() / (float) player.getDuration());
             } catch (IllegalStateException notReady) {
             }
             a.ui.postDelayed(this, 100);
@@ -79,8 +94,10 @@ final class Voice {
         () -> {
           playing = 0;
           a.ui.removeCallbacks(progress);
-          button.setImageResource(R.drawable.play_media);
-          a.design.progress(wave, -1);
+          playingButton.setImageResource(R.drawable.play_media);
+          a.design.progress(playingWave, -1);
+          playingButton = null;
+          playingWave = null;
         };
     fetching =
         new WatchImages.Download(

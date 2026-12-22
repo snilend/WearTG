@@ -43,7 +43,11 @@ final class Conversation {
           if (rows.containsKey(m.optLong("id"))) return true;
           if (a.liveThread) {
             appendRow(m);
-            if (!m.optBoolean("is_outgoing")) markSeen(a.chat, new JSONArray().put(m.optLong("id")));
+            if (!m.optBoolean("is_outgoing")) {
+              // Only what is on screen counts as read.
+              if (composerView.isShown()) markSeen(a.chat, new JSONArray().put(m.optLong("id")));
+              else unseenWhileAway.put(m.optLong("id"));
+            }
           } else pendingRows.add(m);
           return true;
         }
@@ -100,10 +104,16 @@ final class Conversation {
     host.removeViewAt(at);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.bottomMargin = a.dp(4);
-    host.addView(messageRow(m), at, lp);
+    View row = messageRow(m);
+    host.addView(row, at, lp);
+    a.voice.rebind(oldId, row);
   }
 
   void flushPending() {
+    if (unseenWhileAway.length() > 0) {
+      markSeen(a.chat, unseenWhileAway);
+      unseenWhileAway = new JSONArray();
+    }
     if (composerView == null || pendingRows.isEmpty()) return;
     List<JSONObject> queued = new ArrayList<>(pendingRows);
     pendingRows.clear();
@@ -112,9 +122,44 @@ final class Conversation {
   }
   final Map<Long, JSONObject> users = new HashMap<>();
   /** Rows of the live conversation by message id, for in-place updates without a rebuild. */
-  final Map<Long, View> rows = new HashMap<>();
-  final Map<Long, JSONObject> rowMessages = new HashMap<>();
-  final Map<Long, TextView> clocks = new HashMap<>();
+  Map<Long, View> rows = new HashMap<>();
+  Map<Long, JSONObject> rowMessages = new HashMap<>();
+  Map<Long, TextView> clocks = new HashMap<>();
+  private JSONArray unseenWhileAway = new JSONArray();
+
+  /** A new page of messages keeps its own rows, so the page it covers can be brought back. */
+  void newRows() {
+    rows = new HashMap<>();
+    rowMessages = new HashMap<>();
+    clocks = new HashMap<>();
+  }
+
+  /** What a covered page needs to keep updating in place once it is shown again. */
+  Runnable capture() {
+    Map<Long, View> views = rows;
+    Map<Long, JSONObject> messages = rowMessages;
+    Map<Long, TextView> times = clocks;
+    LinearLayout composer = composerView;
+    StatusDot dot = statusDot;
+    ArcPanel band = headerBand, field = a.composer.messageBand;
+    long other = peer, read = readUpTo, fieldChat = a.composer.messageChat;
+    boolean found = searching;
+    View line = unreadRow;
+    return () -> {
+      rows = views;
+      rowMessages = messages;
+      clocks = times;
+      composerView = composer;
+      statusDot = dot;
+      headerBand = band;
+      peer = other;
+      readUpTo(read);
+      searching = found;
+      unreadRow = line;
+      a.composer.messageBand = field;
+      a.composer.messageChat = fieldChat;
+    };
+  }
   long readUpTo;
   final List<JSONObject> pendingRows = new ArrayList<>();
   LinearLayout composerView;
@@ -201,11 +246,15 @@ final class Conversation {
   View unreadRow;
 
   /** Loads back to the last message already read, so the chat can open on the first new one. */
-  void collect(JSONArray all, long from, int token, Consumer<JSONObject> done) {
+  void collect(JSONArray all, long from, int token, Consumer<JSONObject> done, Runnable failed) {
     a.td.send(
         obj("getChatHistory", "chat_id", a.chat, "from_message_id", from, "offset", 0, "limit", 30, "only_local", false),
         r -> {
           if (token != a.page || a.isDestroyed()) return;
+          if (type(r).equals("error") && all.length() == 0) {
+            failed.run();
+            return;
+          }
           JSONArray got = r.optJSONArray("messages");
           long oldest = from;
           for (int i = 0; got != null && i < got.length(); i++) {
@@ -216,7 +265,7 @@ final class Conversation {
           }
           if (oldest == from || oldest <= unreadAfter || all.length() >= UNREAD_MOST)
             done.accept(obj("messages", "messages", all));
-          else collect(all, oldest, token, done);
+          else collect(all, oldest, token, done, failed);
         });
   }
 
@@ -428,24 +477,25 @@ final class Conversation {
     focusMessage = 0;
     TextView status = a.note("Loading…");
     pendingRows.clear();
-    rows.clear();
-    rowMessages.clear();
-    clocks.clear();
+    unseenWhileAway = new JSONArray();
+    newRows();
     readUpTo = 0;
     unreadRow = null;
     composerView = null;
-    boolean[] network = {!live};
+    boolean[] network = {!live}, offline = {false};
+    JSONObject[] cached = new JSONObject[1];
     Runnable[] fetch = new Runnable[1];
     Consumer<JSONObject> handler =
         result -> {
           JSONArray messages = result.optJSONArray("messages");
           int count = messages == null ? 0 : messages.length();
-          if (live && !network[0] && count < 6) {
+          if (live && !network[0] && !offline[0] && count < 6) {
             network[0] = true; // little cached: ask the server, otherwise show instantly
+            cached[0] = result;
             fetch[0].run();
             return;
           }
-          if (count == 0) status.setText("No messages");
+          if (count == 0) status.setText(offline[0] ? "Couldn’t load messages" : "No messages");
           else status.setVisibility(View.GONE);
           JSONArray unseen = new JSONArray();
           for (int i = count - 1; i >= 0; i--) {
@@ -496,9 +546,18 @@ final class Conversation {
                     }
                   });
         };
+    // Without a connection the messages kept on the watch are still worth showing.
+    Runnable useStored =
+        () -> {
+          offline[0] = true;
+          network[0] = false;
+          if (cached[0] != null) handler.accept(cached[0]);
+          else fetch[0].run();
+        };
+    int token = a.page;
     fetch[0] =
         () ->
-            a.call(
+            a.td.send(
                 obj(
                     query.isEmpty() ? "getChatHistory" : "searchChatMessages",
                     "chat_id",
@@ -513,11 +572,15 @@ final class Conversation {
                     focus == 0 ? 0 : -6,
                     "only_local",
                     !network[0]),
-                handler);
+                result -> {
+                  if (token != a.page || a.isDestroyed()) return;
+                  if (!type(result).equals("error")) handler.accept(result);
+                  else if (live && network[0]) useStored.run();
+                  else status.setText("Couldn’t load messages");
+                });
     boolean first = openedNow;
     openedNow = false;
     unreadAfter = 0;
-    int token = a.page;
     if (live && first)
       a.td.send(
           obj("getChat", "chat_id", target),
@@ -526,7 +589,7 @@ final class Conversation {
             if (info.optInt("unread_count") > 0) {
               unreadAfter = info.optLong("last_read_inbox_message_id");
               network[0] = true;
-              collect(new JSONArray(), 0, token, handler);
+              collect(new JSONArray(), 0, token, handler, useStored);
             } else fetch[0].run();
           });
     else fetch[0].run();

@@ -157,7 +157,7 @@ final class ChatUI {
     LinearLayout bottom = line(false);
     bottom.setPadding(0, d(2), 0, 0);
     String summary = preview.replace('\n', ' ').trim();
-    if (last.optBoolean("is_outgoing")) summary = "You: " + summary;
+    if (last.optBoolean("is_outgoing") && !summary.startsWith("Draft: ")) summary = "You: " + summary;
     bottom.addView(text(summary, 12, GRAY, false), stretch());
     if (unread > 0 || chat.optBoolean("is_marked_as_unread")) {
       gap(bottom, 3);
