@@ -1,0 +1,39 @@
+WearTG Personal Use License
+Version 1.0, 1 January 2027
+
+Copyright (c) 2027 snilend. All rights reserved.
+
+1. Scope
+
+This license covers the original WearTG software, source code, documentation
+and artwork to the extent that snilend owns the rights to them. It does not
+cover third-party materials or override permissions granted separately.
+
+2. Permission
+
+You may download, install and run official, unmodified WearTG releases on
+your own devices for personal, non-commercial use. You may keep a private
+backup for that purpose. You may read the source code. To share WearTG
+with others, please link to the official repository or release page.
+
+3. Reserved rights
+
+Except as permitted above, by applicable law, by a separate license, or
+by the terms of the hosting platform, no permission is granted to copy,
+modify, build from source, redistribute, sublicense, sell, repackage or
+publish the covered materials, create derivative works, or incorporate
+them into another product. Any additional use requires prior written
+permission from snilend. No right to imply endorsement is granted.
+
+4. GitHub and third-party rights
+
+Nothing here limits the rights granted to GitHub or its users under the
+GitHub Terms of Service, including viewing and forking a public repository
+on GitHub. Third-party components retain their own licenses. See
+notices/NOTICE.txt, notices/TDLib.txt and notices/Apache-2.0.txt.
+
+5. Warranty
+
+To the extent permitted by applicable law, the covered materials are
+provided as is, without warranties. Nothing in this license excludes
+liability or rights that cannot be excluded under applicable law.

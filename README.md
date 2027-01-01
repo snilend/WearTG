@@ -77,3 +77,9 @@ The test script runs host-side request tests against the compiled classes and ch
 - Native TDLib comes from a [third-party Android build](https://github.com/g000sha256/tdl-coroutines). Hash checks pin the bytes, but do not independently verify their source. See [notices](notices/NOTICE.txt). The client has not had an independent security audit.
 - This version focuses on foreground messaging. It lacks background push notifications, calls, stories, multi-account support, general attachment uploads, full rich text rendering, topic navigation and account registration. Editing converts text to plain text. Some messages show a type label or caption only. Playback depends on watch codecs. GIF images display a still frame. The viewer excludes secret and self-destructing media.
 - This is not a production release. Review [Telegram’s API terms](https://core.telegram.org/api/terms) before distribution.
+
+## License
+
+The [WearTG Personal Use License](LICENSE) allows personal, non-commercial use of official, unmodified releases. The source is available for inspection. Reusing the code, repackaging the app or publishing modified versions requires written permission unless another applicable right permits it. GitHub's viewing and forking rights are preserved.
+
+[Third-party notices](notices/NOTICE.txt) cover TDLib, the Android TDLib build and ZXing.
